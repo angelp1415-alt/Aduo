@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es-DO">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FBF7F2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1A1512" media="(prefers-color-scheme: dark)">
+<title>Sin conexión · Pareja</title>
+<style>
+  :root{--bg:#FBF7F2;--surface:#FFFFFF;--text:#2B2320;--muted:#665A52;--accent:#B4432A;--on-accent:#FFFFFF;--accent-soft:#F8E3DB;--focus:#1F5FBF}
+  @media (prefers-color-scheme:dark){:root{--bg:#1A1512;--surface:#241E1A;--text:#F3EAE2;--muted:#BDAEA3;--accent:#E88C6B;--on-accent:#1A1512;--accent-soft:#3A2620;--focus:#8DB8FF}}
+  *{box-sizing:border-box;margin:0}
+  body{background:var(--bg);color:var(--text);font:400 16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100dvh;display:grid;place-items:center;padding:calc(env(safe-area-inset-top) + 24px) 16px calc(env(safe-area-inset-bottom) + 24px)}
+  main{max-width:398px;width:100%;display:grid;gap:16px;text-align:center;justify-items:center}
+  .ico{width:64px;height:64px;border-radius:16px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center}
+  h1{font-size:24px;font-weight:800;line-height:1.2}
+  p{color:var(--muted)}
+  button{min-height:52px;width:100%;border:0;border-radius:16px;background:var(--accent);color:var(--on-accent);font:700 16px/1 inherit;cursor:pointer}
+  button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+  <div class="ico" aria-hidden="true">
+    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m2 2 20 20"/><path d="M5.782 5.782A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.307-.193"/><path d="M21.532 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7.008 7.008 0 0 0 10 5.07"/></svg>
+  </div>
+  <h1>Sin conexión</h1>
+  <p>Conéctate a internet para ver y anotar sus gastos. Tus datos están seguros.</p>
+  <button type="button" onclick="location.reload()">Reintentar</button>
+  <p><strong>Disciplina hoy, tranquilidad mañana</strong></p>
+</main>
+</body>
+</html>

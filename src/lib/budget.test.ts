@@ -1,0 +1,177 @@
+import { describe, expect, it } from 'vitest';
+import {
+  computeBudget,
+  currentMonth,
+  monthLabel,
+  monthRange,
+  monthlyAmount,
+  usagePct,
+  usageStatus,
+  type BudgetCategoryInput,
+  type BudgetGroupInput,
+} from './budget';
+
+// Plantilla sembrada por private.seed_couple_template (supabase/migrations/..._0400).
+const groups: BudgetGroupInput[] = [
+  { id: 'g-fijo', name: 'Fijos', kind: 'fijo', sortOrder: 1 },
+  { id: 'g-var', name: 'Variables', kind: 'variable', sortOrder: 2 },
+  { id: 'g-hijo', name: 'Hijo(a)', kind: 'hijo', sortOrder: 3 },
+];
+
+let seq = 0;
+const cat = (
+  groupId: string,
+  name: string,
+  pesos: number,
+  frequency: 'mensual' | 'anual' = 'mensual',
+  isActive = true,
+): BudgetCategoryInput => ({
+  id: `c-${++seq}`,
+  groupId,
+  name,
+  plannedCents: pesos * 100,
+  frequency,
+  isActive,
+  sortOrder: seq,
+});
+
+const template: BudgetCategoryInput[] = [
+  cat('g-fijo', 'Apartamento', 15000),
+  cat('g-fijo', 'Luz', 2800),
+  cat('g-fijo', 'Internet casa', 2000),
+  cat('g-fijo', 'Internet celulares', 2000),
+  cat('g-var', 'Alimentación', 10000),
+  cat('g-var', 'Transporte', 6000),
+  cat('g-var', 'Salud/imprevistos', 4000),
+  cat('g-var', 'Diversión', 3000),
+  cat('g-var', 'Ahorro/metas', 5200),
+  cat('g-hijo', 'Educación', 6000),
+  cat('g-hijo', 'Merienda', 2000),
+  cat('g-hijo', 'Ahorro futuro', 2000),
+  cat('g-hijo', 'Cumpleaños', 5000, 'anual'),
+  cat('g-hijo', 'Navidad', 2000, 'anual'),
+];
+
+describe('monthlyAmount (prorrateo)', () => {
+  it('deja igual un rubro mensual', () => {
+    expect(monthlyAmount(1_500_000, 'mensual')).toBe(1_500_000);
+  });
+
+  it('divide un rubro anual entre 12 redondeando a centavos como Postgres', () => {
+    expect(monthlyAmount(500_000, 'anual')).toBe(41_667); // 5,000 / 12 = 416.666.. -> 416.67
+    expect(monthlyAmount(200_000, 'anual')).toBe(16_667); // 2,000 / 12 = 166.666.. -> 166.67
+    expect(monthlyAmount(600_000, 'anual')).toBe(50_000); // 6,000 / 12 = 500
+  });
+
+  it('redondea .5 hacia arriba (half away from zero)', () => {
+    expect(monthlyAmount(6, 'anual')).toBe(1); // 0.06 / 12 = 0.005 -> 0.01
+  });
+});
+
+describe('usageStatus / usagePct', () => {
+  it('ok bajo 80%, warn de 80 a 99.99%, over desde 100%', () => {
+    expect(usageStatus(7_999, 10_000)).toBe('ok');
+    expect(usageStatus(8_000, 10_000)).toBe('warn');
+    expect(usageStatus(9_999, 10_000)).toBe('warn');
+    expect(usageStatus(10_000, 10_000)).toBe('over');
+  });
+
+  it('99.6% no se marca excedido aunque el porcentaje redondeado sea 100', () => {
+    expect(usagePct(9_960, 10_000)).toBe(100);
+    expect(usageStatus(9_960, 10_000)).toBe('warn');
+  });
+
+  it('plan en 0: ok sin gasto, excedido con gasto', () => {
+    expect(usageStatus(0, 0)).toBe('ok');
+    expect(usageStatus(100, 0)).toBe('over');
+    expect(usagePct(0, 0)).toBe(0);
+  });
+});
+
+describe('computeBudget con la plantilla sembrada', () => {
+  const budget = computeBudget({
+    incomesCents: [3_300_000, 4_000_000],
+    groups,
+    categories: template,
+  });
+
+  it('totaliza por tipo de grupo (README del esquema)', () => {
+    expect(budget.totals.fixedCents).toBe(2_180_000); // 21,800
+    expect(budget.totals.variableCents).toBe(2_820_000); // 28,200
+    expect(budget.totals.childCents).toBe(1_058_334); // 10,583.34
+  });
+
+  it('total plan, ingresos y sobrante = ingresos - plan', () => {
+    expect(budget.totals.planCents).toBe(6_058_334); // 60,583.34
+    expect(budget.totals.incomeCents).toBe(7_300_000); // 73,000
+    expect(budget.totals.surplusCents).toBe(1_241_666); // 12,416.66
+    expect(budget.totals.overIncome).toBe(false);
+  });
+
+  it('suma de anuales prorrateadas', () => {
+    expect(budget.totals.annualProratedCents).toBe(58_334); // 416.67 + 166.67
+  });
+
+  it('respeta el orden de grupos y expone la cuota mensual por categoria', () => {
+    expect(budget.groups.map((g) => g.name)).toEqual(['Fijos', 'Variables', 'Hijo(a)']);
+    const hijo = budget.groups[2];
+    expect(hijo?.categories.find((c) => c.name === 'Cumpleaños')?.monthlyCents).toBe(41_667);
+  });
+});
+
+describe('computeBudget casos borde', () => {
+  it('excluye categorias inactivas del plan pero cuenta su gasto real', () => {
+    const cats = [cat('g-fijo', 'Luz', 2800), cat('g-fijo', 'Vieja', 1000, 'mensual', false)];
+    const inactive = cats[1]!;
+    const b = computeBudget({
+      incomesCents: [100_000],
+      groups: [groups[0]!],
+      categories: cats,
+      spentByCategory: { [inactive.id]: 50_000 },
+    });
+    expect(b.totals.planCents).toBe(280_000);
+    expect(b.totals.spentCents).toBe(50_000);
+  });
+
+  it('marca overIncome y sobrante negativo si el plan supera el ingreso', () => {
+    const b = computeBudget({ incomesCents: [1_000_000], groups, categories: template });
+    expect(b.totals.surplusCents).toBe(-5_058_334);
+    expect(b.totals.overIncome).toBe(true);
+  });
+
+  it('calcula estado del grupo con el gasto real', () => {
+    const transporte = template.find((c) => c.name === 'Transporte')!;
+    const b = computeBudget({
+      incomesCents: [7_300_000],
+      groups,
+      categories: template,
+      spentByCategory: { [transporte.id]: 620_000 },
+    });
+    const variables = b.groups.find((g) => g.kind === 'variable')!;
+    expect(variables.categories.find((c) => c.id === transporte.id)?.status).toBe('over');
+    expect(variables.spentCents).toBe(620_000);
+    expect(variables.status).toBe('ok');
+  });
+
+  it('sin miembros ni grupos todo es 0', () => {
+    const b = computeBudget({ incomesCents: [], groups: [], categories: [] });
+    expect(b.totals).toMatchObject({ incomeCents: 0, planCents: 0, surplusCents: 0, overIncome: false });
+  });
+});
+
+describe('meses', () => {
+  it('monthRange da [inicio, inicio del siguiente) incluso en diciembre', () => {
+    expect(monthRange(new Date(2026, 10, 26))).toEqual({ start: '2026-11-01', end: '2026-12-01' });
+    expect(monthRange(new Date(2026, 11, 31))).toEqual({ start: '2026-12-01', end: '2027-01-01' });
+  });
+
+  it('currentMonth usa la hora de RD (UTC-4), no la del servidor', () => {
+    // 1 dic 02:00 UTC = 30 nov 22:00 en Santo Domingo
+    const m = currentMonth(new Date(Date.UTC(2026, 11, 1, 2, 0)));
+    expect([m.getFullYear(), m.getMonth(), m.getDate()]).toEqual([2026, 10, 1]);
+  });
+
+  it('monthLabel en español capitalizado', () => {
+    expect(monthLabel(new Date(2026, 10, 1))).toBe('Noviembre 2026');
+  });
+});

@@ -1,0 +1,47 @@
+'use client';
+
+import { useActionState } from 'react';
+import Link from 'next/link';
+import { Field, FormError } from '@/components/ui/Field';
+import { SubmitButton } from '@/components/ui/SubmitButton';
+import type { ActionState } from '@/lib/action-state';
+import { loginAction } from '../actions';
+
+type LoginField = 'email' | 'password';
+
+export function LoginForm({ next }: { next?: string }) {
+  const [state, action] = useActionState<ActionState<LoginField>, FormData>(loginAction, {});
+  return (
+    <form action={action} className="grid gap-4" noValidate>
+      <FormError message={state.error} />
+      {next ? <input type="hidden" name="next" value={next} /> : null}
+      <Field
+        id="email"
+        name="email"
+        label="Correo"
+        type="email"
+        autoComplete="email"
+        inputMode="email"
+        required
+        defaultValue={state.values?.email}
+        error={state.fieldErrors?.email}
+      />
+      <Field
+        id="password"
+        name="password"
+        label="Contraseña"
+        type="password"
+        autoComplete="current-password"
+        required
+        error={state.fieldErrors?.password}
+      />
+      <SubmitButton pendingText="Entrando...">Entrar</SubmitButton>
+      <p className="text-center text-[15px]">
+        ¿No tienes cuenta?{' '}
+        <Link href="/registro" className="font-bold text-accent underline-offset-2 hover:underline">
+          Crea una
+        </Link>
+      </p>
+    </form>
+  );
+}

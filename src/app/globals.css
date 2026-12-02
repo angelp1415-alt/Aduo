@@ -1,0 +1,483 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Tokens: docs/diseno/02-sistema-visual.md. Tripletes RGB para usar con <alpha-value>. */
+@layer base {
+  :root {
+    color-scheme: light;
+    --bg: 251 247 242;
+    --surface: 255 255 255;
+    --surface-2: 244 237 229;
+    --border: 228 217 205;
+    --border-strong: 140 124 112;
+    --text: 43 35 32;
+    --text-muted: 102 90 82;
+    --accent: 180 67 42;
+    --accent-soft: 248 227 219;
+    --on-accent: 255 255 255;
+    --ok: 47 125 82;
+    --ok-soft: 227 242 233;
+    --warn: 138 90 0;
+    --warn-fill: 229 154 31;
+    --warn-soft: 251 239 213;
+    --danger: 179 38 30;
+    --danger-soft: 251 227 224;
+    --focus: 31 95 191;
+    --shadow-1: 0 1px 2px rgb(43 35 32 / 0.06), 0 4px 12px rgb(43 35 32 / 0.05);
+    --shadow-2: 0 8px 24px rgb(43 35 32 / 0.16);
+    --r-sm: 10px;
+    --r-md: 16px;
+    --r-lg: 24px;
+    --tabbar-h: 72px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) {
+      color-scheme: dark;
+      --bg: 26 21 18;
+      --surface: 36 30 26;
+      --surface-2: 46 39 35;
+      --border: 61 52 46;
+      --border-strong: 143 128 119;
+      --text: 243 234 226;
+      --text-muted: 189 174 163;
+      --accent: 232 140 107;
+      --accent-soft: 58 38 32;
+      --on-accent: 26 21 18;
+      --ok: 111 194 147;
+      --ok-soft: 29 46 37;
+      --warn: 240 185 85;
+      --warn-fill: 224 162 60;
+      --warn-soft: 51 41 26;
+      --danger: 242 137 127;
+      --danger-soft: 58 31 29;
+      --focus: 141 184 255;
+      --shadow-1: 0 0 0 1px rgb(var(--border));
+      --shadow-2: 0 8px 24px rgb(0 0 0 / 0.5);
+    }
+  }
+
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+    --bg: 26 21 18;
+    --surface: 36 30 26;
+    --surface-2: 46 39 35;
+    --border: 61 52 46;
+    --border-strong: 143 128 119;
+    --text: 243 234 226;
+    --text-muted: 189 174 163;
+    --accent: 232 140 107;
+    --accent-soft: 58 38 32;
+    --on-accent: 26 21 18;
+    --ok: 111 194 147;
+    --ok-soft: 29 46 37;
+    --warn: 240 185 85;
+    --warn-fill: 224 162 60;
+    --warn-soft: 51 41 26;
+    --danger: 242 137 127;
+    --danger-soft: 58 31 29;
+    --focus: 141 184 255;
+    --shadow-1: 0 0 0 1px rgb(var(--border));
+    --shadow-2: 0 8px 24px rgb(0 0 0 / 0.5);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-bg text-ink font-sans antialiased;
+    font-size: 1rem;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+    min-height: 100dvh;
+  }
+
+  h1 {
+    @apply text-2xl font-extrabold leading-tight;
+  }
+
+  h2 {
+    @apply text-[17px] font-bold leading-snug;
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--focus));
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+}
+
+@layer components {
+  .skip-link {
+    @apply absolute left-[-999px] top-2 z-toast rounded-sm bg-surface px-4 py-3 font-bold;
+  }
+  .skip-link:focus {
+    left: 8px;
+  }
+
+  .card {
+    @apply rounded-md bg-surface p-4 shadow-1;
+  }
+
+  .num {
+    @apply font-extrabold tabular-nums;
+  }
+
+  /* Botones */
+  .btn {
+    @apply inline-flex min-h-[52px] cursor-pointer select-none items-center justify-center gap-2 rounded-md border-2 border-transparent px-5 text-base font-bold leading-none no-underline transition-transform duration-100;
+  }
+  .btn:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+  .btn:disabled,
+  .btn[aria-disabled='true'] {
+    @apply cursor-not-allowed opacity-45;
+  }
+  .btn-primary {
+    @apply w-full bg-accent text-accent-on;
+  }
+  .btn-secondary {
+    @apply border-border-strong bg-transparent text-ink;
+  }
+  .btn-danger {
+    @apply bg-danger text-white;
+  }
+  .btn-ghost {
+    @apply min-h-tap bg-transparent px-3 text-accent;
+  }
+  .btn-sm {
+    @apply min-h-tap px-4;
+  }
+  .icon-btn {
+    @apply inline-grid h-11 w-11 flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent text-ink;
+  }
+  .icon-btn:active {
+    @apply bg-surface-2;
+  }
+
+  /* Formularios */
+  .label {
+    @apply mb-1.5 block text-[13px] font-bold;
+  }
+  .input {
+    @apply min-h-[52px] w-full rounded-sm border-2 border-border-strong bg-surface px-3.5 text-base font-semibold text-ink;
+  }
+  .input[aria-invalid='true'] {
+    @apply border-danger;
+  }
+  .field-error {
+    @apply mt-1.5 flex items-center gap-1.5 text-[13px] font-semibold text-danger;
+  }
+  .form-error {
+    @apply flex items-start gap-2 rounded-md border-l-4 border-danger bg-danger-soft p-3 text-[15px];
+  }
+
+  .seg {
+    @apply grid auto-cols-fr grid-flow-col gap-1 rounded-md bg-surface-2 p-1;
+  }
+  .seg > button,
+  .seg > a {
+    @apply flex min-h-tap cursor-pointer items-center justify-center gap-1.5 rounded-[12px] border-0 bg-transparent text-[15px] font-bold text-ink no-underline;
+  }
+  .seg > [aria-pressed='true'],
+  .seg > [aria-selected='true'],
+  .seg > [aria-current='page'] {
+    @apply bg-surface text-accent shadow-1;
+  }
+
+  /* Badges y barras */
+  .badge {
+    @apply inline-flex min-h-6 items-center gap-1 rounded-full py-0.5 pl-1.5 pr-2 text-xs font-bold;
+  }
+  .badge-ok {
+    @apply bg-ok-soft text-ok;
+  }
+  .badge-warn {
+    @apply bg-warn-soft text-warn;
+  }
+  .badge-over {
+    @apply bg-danger-soft text-danger;
+  }
+  .bar {
+    @apply relative mt-2 h-2.5 overflow-hidden rounded-full bg-surface-2;
+  }
+  .bar-thin {
+    @apply h-1.5;
+  }
+  .bar > i {
+    @apply absolute inset-y-0 left-0 rounded-full;
+    transform-origin: left;
+    animation: bar-grow 0.4s ease-out both;
+  }
+  .bar::after {
+    content: '';
+    position: absolute;
+    left: 80%;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: rgb(var(--bg));
+    opacity: 0.9;
+  }
+  .fill-ok {
+    @apply bg-ok;
+  }
+  .fill-warn {
+    @apply bg-warn-fill;
+  }
+  .fill-over {
+    @apply bg-danger;
+  }
+
+  .icon-box {
+    @apply grid h-11 w-11 flex-none place-items-center rounded-[12px] bg-accent-soft text-accent;
+  }
+
+  .tag {
+    @apply inline-flex items-center gap-1 text-xs font-bold text-muted;
+  }
+
+  .footer-motto {
+    @apply pt-4 text-center text-sm font-bold text-muted;
+  }
+
+  /* Tab bar + FAB */
+  .tabbar {
+    @apply fixed bottom-0 left-1/2 z-nav grid w-full max-w-app -translate-x-1/2 items-end border-t border-border bg-surface;
+    grid-template-columns: 1fr 1fr 72px 1fr 1fr;
+    padding: 6px 4px calc(env(safe-area-inset-bottom) + 6px);
+  }
+  .tab {
+    @apply flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-[12px] text-xs font-bold text-muted no-underline;
+  }
+  .tab[aria-current='page'] {
+    @apply text-accent;
+  }
+  .fab {
+    @apply relative z-fab mx-auto -mt-6 grid h-14 w-14 place-items-center rounded-full bg-accent text-accent-on no-underline shadow-2;
+  }
+  .fab:active {
+    transform: scale(0.96);
+  }
+
+  .sticky-cta {
+    @apply fixed bottom-0 left-1/2 z-nav w-full max-w-app -translate-x-1/2 px-4 pt-3;
+    padding-bottom: calc(env(safe-area-inset-bottom) + 12px);
+    background: linear-gradient(transparent, rgb(var(--bg)) 24%);
+  }
+  .sticky-cta--above-nav {
+    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+    padding-bottom: 12px;
+  }
+
+  /* Hoja inferior (<dialog>) */
+  .sheet {
+    @apply m-0 mt-auto w-full max-w-app rounded-t-lg border-0 bg-surface p-0 text-ink shadow-2;
+    max-height: 92dvh;
+    margin-inline: auto;
+    inset-inline: 0;
+  }
+  .sheet::backdrop {
+    background: rgb(0 0 0 / 0.45);
+  }
+  .sheet[open] {
+    animation: sheet-in 0.2s ease-out both;
+  }
+
+  .skeleton {
+    @apply rounded-md bg-surface-2;
+    animation: shimmer 1.2s ease-in-out infinite;
+  }
+}
+
+@keyframes bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+@keyframes shimmer {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* ---------- SweetAlert2 sobre tokens (z-index 50 segun sistema) ---------- */
+.swal2-container {
+  z-index: 50 !important;
+}
+.app-swal-popup {
+  background: rgb(var(--surface)) !important;
+  color: rgb(var(--text)) !important;
+  border-radius: var(--r-lg) !important;
+  font-family: inherit !important;
+}
+.app-swal-title {
+  color: rgb(var(--text)) !important;
+  font-size: 1.25rem !important;
+  font-weight: 800 !important;
+}
+.app-swal-text {
+  color: rgb(var(--text-muted)) !important;
+  font-size: 1rem !important;
+}
+.app-swal-iconbox {
+  border: 0 !important;
+  color: rgb(var(--accent)) !important;
+}
+.app-swal-icon--danger {
+  color: rgb(var(--danger));
+}
+.app-swal-icon--success {
+  color: rgb(var(--ok));
+}
+.app-swal-actions {
+  gap: 8px;
+  width: 100%;
+  padding: 0 16px;
+}
+.app-btn {
+  min-height: 48px;
+  padding: 0 20px;
+  border-radius: var(--r-md);
+  font-weight: 700;
+  font-size: 1rem;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+.app-btn--primary {
+  background: rgb(var(--accent));
+  color: rgb(var(--on-accent));
+}
+.app-btn--danger {
+  background: rgb(var(--danger));
+  color: #fff;
+}
+.app-btn--secondary {
+  background: transparent;
+  color: rgb(var(--text));
+  border-color: rgb(var(--border-strong));
+}
+.app-swal-toast {
+  margin-top: env(safe-area-inset-top) !important;
+  box-shadow: var(--shadow-2) !important;
+}
+.app-swal-iconbox--toast svg {
+  width: 24px;
+  height: 24px;
+}
+
+/* ---------- Tom Select sobre tokens ---------- */
+.ts-wrapper .ts-control {
+  min-height: 52px;
+  border: 2px solid rgb(var(--border-strong));
+  border-radius: var(--r-sm);
+  background: rgb(var(--surface));
+  color: rgb(var(--text));
+  font-size: 1rem;
+  font-weight: 600;
+  padding: 12px 14px;
+  box-shadow: none;
+}
+.ts-wrapper.focus .ts-control {
+  outline: 2px solid rgb(var(--focus));
+  outline-offset: 2px;
+  box-shadow: none;
+}
+.ts-wrapper .ts-control input {
+  color: rgb(var(--text));
+  font-size: 1rem;
+}
+.ts-dropdown {
+  background: rgb(var(--surface));
+  color: rgb(var(--text));
+  border: 1px solid rgb(var(--border));
+  border-radius: var(--r-sm);
+  box-shadow: var(--shadow-2);
+  z-index: 45;
+}
+.ts-dropdown .option {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 8px 14px;
+}
+.ts-dropdown .active {
+  background: rgb(var(--accent-soft));
+  color: rgb(var(--text));
+}
+.ts-dropdown .optgroup-header {
+  background: rgb(var(--surface-2));
+  color: rgb(var(--text-muted));
+  font-weight: 700;
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---------- Agregar gasto: teclado, monto y chips (docs/diseno/prototipo/03-agregar-gasto.html) ---------- */
+@layer components {
+  .amount {
+    @apply flex items-baseline justify-center gap-2 py-3 font-extrabold leading-none;
+    font-size: 40px;
+  }
+  .amount small {
+    @apply text-xl font-bold text-muted;
+  }
+  .keys {
+    @apply grid grid-cols-3 gap-1.5;
+  }
+  .keys button {
+    @apply min-h-16 cursor-pointer rounded-md border-0 bg-surface text-2xl font-bold text-ink shadow-1;
+  }
+  .keys button:active {
+    @apply bg-surface-2;
+  }
+  .cats {
+    @apply grid grid-cols-4 gap-2;
+  }
+  .cat {
+    @apply relative flex min-h-[76px] cursor-pointer flex-col items-center justify-center gap-1 rounded-md border-2 border-transparent bg-surface-2 px-0.5 py-2 text-center text-[13px] font-semibold leading-tight text-ink;
+  }
+  .cat svg {
+    @apply text-accent;
+  }
+  .cat[aria-pressed='true'] {
+    @apply border-accent bg-accent-soft;
+  }
+  .chip {
+    @apply inline-flex min-h-tap min-w-tap cursor-pointer items-center justify-center rounded-full border-2 border-border-strong bg-transparent px-4 text-[15px] font-bold text-ink;
+  }
+  .chip[aria-pressed='true'] {
+    @apply border-accent bg-accent-soft text-accent;
+  }
+}
+.app-swal-toast--undo .swal2-actions {
+  margin: 0 0 0 8px !important;
+  padding: 0 !important;
+  width: auto !important;
+}
+.app-swal-toast--undo .app-btn {
+  min-height: 44px;
+  min-width: 44px;
+}
