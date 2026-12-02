@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { CalendarRange, ChevronDown, OctagonAlert, Pencil, Plus } from 'lucide-react';
+import { CalendarRange, ChevronDown, ClipboardList, OctagonAlert, Plus } from 'lucide-react';
 import { PageMain } from '@/components/layout/PageHeader';
 import { Money } from '@/components/ui/Money';
 import { ProgressBar } from '@/components/ui/ProgressBar';
@@ -11,29 +11,28 @@ import { formatMoney } from '@/lib/money';
 import { CategoryIcon } from '@/components/ui/CategoryIcon';
 import { GROUP_ICONS } from '@/lib/icons';
 import { CategorySheet, type CategorySheetTarget } from './CategorySheet';
-import { IncomeSheet } from './IncomeSheet';
+import { IncomeSection, type HistoryView, type IncomeMemberView } from './IncomeSection';
 
-export interface BudgetMember {
-  userId: string;
-  displayName: string;
-  incomeCents: number;
-  isMe: boolean;
+export interface BudgetIncomeProps {
+  /** YYYY-MM-01 */
+  month: string;
+  monthLabel: string;
+  isPast: boolean;
+  members: IncomeMemberView[];
+  history: HistoryView[];
+  frozenMonthsCount: number;
 }
 
 export function BudgetView({
   budget,
-  members,
-  profileNotice,
+  income,
 }: {
   budget: Budget;
-  members: BudgetMember[];
-  profileNotice: boolean;
+  income: BudgetIncomeProps;
 }) {
-  const [incomeOpen, setIncomeOpen] = useState(false);
   const [category, setCategory] = useState<CategorySheetTarget | null>(null);
   // Remonta la hoja en cada apertura para limpiar el estado del formulario.
   const [sheetKey, setSheetKey] = useState(0);
-  const me = members.find((m) => m.isMe);
   const { totals, groups } = budget;
   const groupOptions = groups.map((g) => ({ value: g.id, label: g.name }));
 
@@ -44,46 +43,23 @@ export function BudgetView({
 
   return (
     <PageMain>
-      {profileNotice ? (
-        <p className="form-error" role="status">
-          Ya te uniste a la pareja. Revisa tu nombre e ingreso en la tarjeta de Ingresos.
-        </p>
-      ) : null}
-
       <SummaryBar planCents={totals.planCents} incomeCents={totals.incomeCents} surplusCents={totals.surplusCents} />
 
-      <section className="card" aria-labelledby="h-ing">
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 id="h-ing">Ingresos</h2>
-          {me ? (
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => {
-                setSheetKey((k) => k + 1);
-                setIncomeOpen(true);
-              }}
-            >
-              <Pencil size={20} aria-hidden="true" />
-              Editar el mío
-            </button>
-          ) : null}
-        </div>
-        <ul className="mt-1 grid gap-1">
-          {members.map((m) => (
-            <li key={m.userId} className="flex items-baseline justify-between gap-2">
-              <span>
-                {m.displayName}
-                {m.isMe ? <span className="text-[13px] font-semibold text-muted"> (tú)</span> : null}
-              </span>
-              <Money cents={m.incomeCents} />
-            </li>
-          ))}
-        </ul>
-        {members.length > 1 ? (
-          <p className="mt-2 text-[13px] font-semibold text-muted">Cada quien edita su propio ingreso.</p>
-        ) : null}
-      </section>
+      <IncomeSection {...income} />
+
+      {totals.planCents === 0 ? (
+        <section className="card flex items-start gap-3" aria-labelledby="h-vacio">
+          <span className="icon-box" aria-hidden="true">
+            <ClipboardList size={24} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 id="h-vacio">Define tu presupuesto</h2>
+            <p className="text-muted">
+              Todas las categorías están en RD$ 0. Abre un grupo, toca una categoría y escribe cuánto planean gastar al mes.
+            </p>
+          </div>
+        </section>
+      ) : null}
 
       {groups.map((g) => (
         <GroupAccordion key={g.id} group={g} onEdit={(c) => openCategory({ mode: 'edit', category: c })} />
@@ -106,15 +82,6 @@ export function BudgetView({
       </p>
       <p className="footer-motto">Disciplina hoy, tranquilidad mañana</p>
 
-      {me ? (
-        <IncomeSheet
-          key={`income-${sheetKey}`}
-          open={incomeOpen}
-          onClose={() => setIncomeOpen(false)}
-          displayName={me.displayName}
-          incomeCents={me.incomeCents}
-        />
-      ) : null}
       {category ? (
         <CategorySheet
           key={`cat-${sheetKey}`}
@@ -162,7 +129,8 @@ function SummaryBar({ planCents, incomeCents, surplusCents }: { planCents: numbe
 function GroupAccordion({ group, onEdit }: { group: BudgetGroup; onEdit: (c: BudgetCategory) => void }) {
   const Icon = GROUP_ICONS[group.kind];
   const visible = group.categories.filter((c) => c.isActive);
-  const hasAlert = visible.some((c) => c.status !== 'ok') || group.status !== 'ok';
+  const isAlert = (status: string) => status === 'warn' || status === 'over';
+  const hasAlert = visible.some((c) => isAlert(c.status)) || isAlert(group.status);
   return (
     <details className="group rounded-md bg-surface shadow-1" open={hasAlert}>
       <summary className="block min-h-16 cursor-pointer list-none p-4 [&::-webkit-details-marker]:hidden">
@@ -173,7 +141,15 @@ function GroupAccordion({ group, onEdit }: { group: BudgetGroup; onEdit: (c: Bud
           <div className="min-w-0 flex-1">
             <h2>{group.name}</h2>
             <p className="text-[13px] font-semibold text-muted">
-              Plan <Money cents={group.plannedCents} className="num text-ink" /> · real <Money cents={group.spentCents} className="" />
+              {group.plannedCents > 0 ? (
+                <>
+                  Plan <Money cents={group.plannedCents} className="num text-ink" /> · real <Money cents={group.spentCents} className="" />
+                </>
+              ) : (
+                <>
+                  Sin plan · real <Money cents={group.spentCents} className="" />
+                </>
+              )}
             </p>
           </div>
           <ChevronDown size={24} className="flex-none transition-transform duration-200 group-open:rotate-180" aria-hidden="true" />
@@ -230,7 +206,7 @@ function CategoryRow({ category: c, onEdit }: { category: BudgetCategory; onEdit
             ) : (
               <span />
             )}
-            <StatusBadge status={c.status} />
+            <StatusBadge status={c.status} label={c.status === 'noplan' && c.spentCents > 0 ? 'Gasto sin plan' : undefined} />
           </div>
         </div>
       </div>

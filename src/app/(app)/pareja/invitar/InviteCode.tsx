@@ -1,7 +1,7 @@
 'use client';
 
 import { useActionState } from 'react';
-import { Copy, KeyRound, Share } from 'lucide-react';
+import { Copy, KeyRound, Link2, Share } from 'lucide-react';
 import { FormError } from '@/components/ui/Field';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { appToast } from '@/lib/dialogs';
@@ -19,29 +19,48 @@ function formatExpiry(iso: string): string {
 export function InviteCode() {
   const [state, action] = useActionState<InvitationState>(createInvitationAction, {});
 
-  const copy = async (code: string) => {
+  const copy = async (value: string, okMessage: string, failMessage: string) => {
     try {
-      await navigator.clipboard.writeText(code);
-      await appToast('Código copiado');
+      await navigator.clipboard.writeText(value);
+      await appToast(okMessage);
     } catch {
-      await appToast('No se pudo copiar; anótalo a mano', 'warning');
+      await appToast(failMessage, 'warning');
     }
   };
 
-  const share = async (code: string) => {
-    if (!navigator.share) return copy(code);
+  const copyLink = (link: string) => copy(link, 'Enlace copiado', 'No se pudo copiar el enlace');
+  const copyCode = (code: string) => copy(code, 'Código copiado', 'No se pudo copiar; anótalo a mano');
+
+  /** navigator.share si existe (móvil); si no, o si falla algo distinto a cancelar, copia. */
+  const share = async (code: string, link: string | undefined) => {
+    if (!navigator.share) return link ? copyLink(link) : copyCode(code);
     try {
-      await navigator.share({ title: 'Pareja', text: `Únete a nuestro presupuesto en Pareja con el código ${pretty(code)}` });
-    } catch {
-      // El usuario cancelo el dialogo de compartir.
+      if (link) {
+        await navigator.share({ title: 'Pareja', text: 'Únete a nuestro presupuesto en Pareja:', url: link });
+      } else {
+        await navigator.share({
+          title: 'Pareja',
+          text: `Únete a nuestro presupuesto en Pareja con el código ${pretty(code)}`,
+        });
+      }
+    } catch (e) {
+      // AbortError = la persona cerró el diálogo de compartir: no es un fallo.
+      if (!(e instanceof DOMException && e.name === 'AbortError')) {
+        await (link ? copyLink(link) : copyCode(code));
+      }
     }
   };
 
   if (state.code && state.expiresAt) {
-    const code = state.code;
+    const { code, link } = state;
     return (
       <section className="card grid gap-4" aria-labelledby="h-code">
-        <h2 id="h-code">Tu código</h2>
+        <h2 id="h-code">{link ? 'Tu enlace de invitación' : 'Tu código'}</h2>
+        {link ? (
+          <p className="text-muted">
+            Envíaselo a tu pareja: lo abre, crea su cuenta y queda unida sin escribir nada.
+          </p>
+        ) : null}
         <p
           className="rounded-md bg-accent-soft py-4 text-center text-[32px] font-extrabold tracking-[0.15em] text-ink"
           aria-label={`Código: ${code.split('').join(' ')}`}
@@ -49,18 +68,32 @@ export function InviteCode() {
           {pretty(code)}
         </p>
         <p className="text-[13px] font-semibold text-muted" role="status">
-          Válido hasta el {formatExpiry(state.expiresAt)}. Solo se muestra esta vez: si lo pierdes, genera otro.
+          Válido hasta el {formatExpiry(state.expiresAt)}. Sirve una sola vez. Solo se muestra esta vez: si lo pierdes,
+          genera otro.
         </p>
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => copy(code)}>
-            <Copy size={20} aria-hidden="true" />
-            Copiar
-          </button>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => share(code)}>
+          {link ? (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyLink(link)}>
+              <Link2 size={20} aria-hidden="true" />
+              Copiar enlace
+            </button>
+          ) : (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyCode(code)}>
+              <Copy size={20} aria-hidden="true" />
+              Copiar
+            </button>
+          )}
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => share(code, link)}>
             <Share size={20} aria-hidden="true" />
             Compartir
           </button>
         </div>
+        {link ? (
+          <button type="button" className="btn btn-ghost btn-sm justify-self-center" onClick={() => copyCode(code)}>
+            <Copy size={20} aria-hidden="true" />
+            Copiar solo el código
+          </button>
+        ) : null}
       </section>
     );
   }
@@ -71,13 +104,14 @@ export function InviteCode() {
         <span className="icon-box" aria-hidden="true">
           <KeyRound size={24} />
         </span>
-        <h2 id="h-gen">Generar código de invitación</h2>
+        <h2 id="h-gen">Invitar con un enlace</h2>
       </div>
       <p className="text-muted">
-        Tu pareja crea su cuenta, elige &quot;Tengo un código&quot; y lo escribe. Dura 48 horas y sirve una sola vez.
+        Generamos un enlace para tu pareja: lo abre, crea su cuenta y queda unida. También puede elegir &quot;Tengo un
+        código&quot; y escribirlo. Dura 48 horas y sirve una sola vez.
       </p>
       <FormError message={state.error} />
-      <SubmitButton pendingText="Generando...">Generar código</SubmitButton>
+      <SubmitButton pendingText="Generando...">Generar enlace</SubmitButton>
     </form>
   );
 }

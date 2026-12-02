@@ -10,6 +10,7 @@ import { dayLabel } from '@/lib/dates';
 import { appAlert, appConfirm, appToast } from '@/lib/dialogs';
 import type { ExpenseItem } from '@/lib/expenses';
 import { formatMoney, type Cents } from '@/lib/money';
+import { memberLabel } from '@/lib/profile';
 import { deleteExpenseAction } from './actions';
 import { EditExpenseSheet } from './EditExpenseSheet';
 
@@ -22,6 +23,8 @@ export interface ListMember {
   userId: string;
   name: string;
   isMe: boolean;
+  /** true si ya salio de la pareja (1100): se muestra como "(ya no está)" y no se ofrece como pagador nuevo. */
+  left: boolean;
   /** Total del mes (sin filtros) pagado por esta persona. */
   monthCents: Cents;
 }
@@ -51,7 +54,10 @@ export function ExpenseList({
   const [editing, setEditing] = useState<ExpenseItem | null>(null);
   const [sheetKey, setSheetKey] = useState(0);
   const catName = (id: string) => categories.find((c) => c.id === id)?.name ?? 'Categoría';
-  const memberName = (id: string) => members.find((m) => m.userId === id)?.name ?? 'Alguien';
+  const memberName = (id: string) => {
+    const m = members.find((x) => x.userId === id);
+    return m ? memberLabel(m.name, m.left) : 'Alguien';
+  };
 
   async function remove(e: ExpenseItem) {
     const ok = await appConfirm(
@@ -87,9 +93,12 @@ export function ExpenseList({
           ) : null}
         </p>
         <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px] font-semibold">
-          {members.map((m) => (
+          {/* Quien salio solo aparece si tiene gastos este mes (para no sumar ruido). */}
+          {members
+            .filter((m) => !m.left || m.monthCents > 0)
+            .map((m) => (
             <li key={m.userId}>
-              {m.name}: <Money cents={m.monthCents} className="font-bold" />
+              {memberLabel(m.name, m.left)}: <Money cents={m.monthCents} className="font-bold" />
             </li>
           ))}
         </ul>

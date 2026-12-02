@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Select } from '@/components/ui/Select';
+import { memberLabel } from '@/lib/profile';
 import type { ListCategory, ListMember } from './ExpenseList';
 
 const ALL = '__todas';
@@ -52,7 +53,7 @@ export function ExpenseFilters({
               scroll={false}
               aria-current={paidBy === m.userId ? 'page' : undefined}
             >
-              {m.name}
+              {memberLabel(m.name, m.left)}
             </Link>
           ))}
         </div>

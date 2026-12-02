@@ -63,12 +63,40 @@ En **Authentication**:
 |---|---|
 | Site URL | `http://localhost:3000` mientras pruebas en local; la URL de Vercel en producción |
 | Redirect URLs | `http://localhost:3000/auth/callback**` y `https://TU-DOMINIO/auth/callback**`. Sin comodines de dominio |
-| Confirmación de correo | Activada |
+| Confirmación de correo ("Confirm email") | **Desactivada por decisión del usuario** (ver abajo). La app funciona en ambos modos |
 | Mínimo de contraseña | 10 caracteres o más |
 | CAPTCHA (Turnstile o hCaptcha) | Recomendado: el límite de intentos de login depende de esto (hallazgo M-4 de la auditoría) |
 
-El correo de confirmación usa `NEXT_PUBLIC_SITE_URL`; si esa URL no está en la lista de Redirect URLs, el
+El correo de confirmación (si se vuelve a activar) usa `NEXT_PUBLIC_SITE_URL`; si esa URL no está en la lista de Redirect URLs, el
 enlace del correo fallará.
+
+### Decisión: "Confirm email" DESACTIVADO
+
+Se desactiva para que quien abre un enlace de invitación cree su cuenta en segundos y quede unida a la pareja
+sin salir de la app. **Es una decisión del usuario, no una recomendación de seguridad.** Riesgos que se aceptan:
+
+- Cualquiera puede registrar cualquier correo (incluido el de otra persona): no hay verificación de que el correo sea del que se registra.
+- Se pueden crear cuentas masivas o falsas sin fricción (spam de registros).
+- La recuperación de contraseña depende de que el correo sea real y esté bajo control de la persona: un correo mal escrito deja la cuenta sin recuperación.
+- Alguien podría "ocupar" el correo de otra persona antes de que ella se registre.
+
+Mitigaciones recomendadas:
+
+1. **CAPTCHA** (Turnstile o hCaptcha) en Auth: es la mitigación principal contra registros automatizados.
+2. **Contraseña mínima de 10** caracteres (ajuste de Auth; el formulario hoy exige 8: subir `signupSchema` a 10 si se decide).
+3. **Límites de Auth** (rate limits de sign-ups y de inicios de sesión por IP) revisados en el dashboard.
+4. Poder **volver a activar** la confirmación en cualquier momento. El código ya soporta ambos modos: con confirmación activa,
+   `signUp` no devuelve sesión, se muestra "Revisa tu correo" y la invitación sobrevive en una cookie (~1 h) y la intención de unirse en otra (15 min); si la persona
+   confirma en el mismo navegador dentro de 15 min se une sola; si no, ve una pantalla de confirmación (o escribe el código a mano; el código sigue vigente 48 h en BD).
+
+El código de invitación NO es una credencial de sesión: sigue siendo de un solo uso y de 48 h; unirse a una pareja no da acceso a
+cuentas ajenas, solo a la pareja de la invitación.
+
+### Invitación por enlace: ajustes de entorno
+
+- `NEXT_PUBLIC_SITE_URL` debe estar definida en producción: el enlace `/unirse/<codigo>` se construye en el servidor con ese origen
+  (nunca con cabeceras del request). Sin ella no se muestra el enlace, solo el código.
+- `next.config.ts` aplica `Referrer-Policy: strict-origin-when-cross-origin` a todas las rutas, pero una regla posterior para `/unirse/:codigo` (la última que coincide gana) fija `no-referrer` y `Cache-Control: no-store`. Verificado con `next build` + `next start` + `curl -I`: la cabecera final de esa ruta es `no-referrer` (el resto conserva la global).
 
 ## 5. Variables de entorno en local
 
@@ -94,11 +122,11 @@ npm run dev
 
 Con la app en `http://localhost:3000`:
 
-1. Regístrate con tu correo y confirma el enlace.
-2. Crea la pareja, anota tu ingreso y comprueba que la plantilla trae 14 categorías.
-3. En **Presupuesto**: Fijos = RD$ 21,800 y Variables = RD$ 28,200.
+1. Regístrate con tu correo (si "Confirm email" está activo, confirma el enlace).
+2. Crea la pareja (el nombre de la pareja y el tuyo son obligatorios, no vienen prellenados) y comprueba que la plantilla trae 14 categorías, todas en RD$ 0.
+3. En **Presupuesto**: escribe tu ingreso base y el monto de algunas categorías; el Dashboard pasa de "Empieza agregando tus ingresos" a "Define tu presupuesto" y luego al primer gasto.
 4. Genera un código de invitación. Se muestra **una sola vez**; cópialo.
-5. En otro navegador o ventana privada, regístrate con el correo de tu pareja y únete con el código.
+5. En otro navegador o ventana privada, abre el enlace generado, crea la cuenta con otro correo y comprueba que queda unida sin escribir el código (o, como respaldo, regístrate por `/registro` y usa "Tengo un código").
 6. Anota un gasto desde `/gastos/nuevo` y comprueba que aparece en el Dashboard de los dos.
 7. Prueba un código inválido varias veces: tras 5 fallos en 15 minutos debe bloquear temporalmente.
 

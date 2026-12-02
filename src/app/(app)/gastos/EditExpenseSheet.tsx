@@ -7,6 +7,7 @@ import { Select } from '@/components/ui/Select';
 import { Sheet } from '@/components/ui/Sheet';
 import type { ExpenseItem } from '@/lib/expenses';
 import { formatInput, parseMoney } from '@/lib/money';
+import { memberLabel } from '@/lib/profile';
 import { EXPENSE_MIN_DATE } from '@/lib/validation';
 import { updateExpenseAction, type ExpenseField } from './actions';
 import type { ListCategory, ListMember } from './ExpenseList';
@@ -35,6 +36,10 @@ export function EditExpenseSheet({
   const [note, setNote] = useState(expense.note ?? '');
   const [errors, setErrors] = useState<Partial<Record<ExpenseField | 'form', string>>>({});
   const [saving, setSaving] = useState(false);
+
+  // Pagadores: solo los activos; si el gasto ya tiene un pagador que salio, se muestra seleccionado y deshabilitado
+  // (se conserva, pero no se puede elegir a otro que haya salido).
+  const payers = members.filter((m) => !m.left || m.userId === expense.paidBy);
 
   // Se ofrecen las activas + la actual (aunque ya este desactivada).
   const options = categories
@@ -105,9 +110,16 @@ export function EditExpenseSheet({
             Quién pagó
           </div>
           <div className="seg" role="group" aria-labelledby={`${ids}-q`}>
-            {members.map((m) => (
-              <button key={m.userId} type="button" aria-pressed={paidBy === m.userId} onClick={() => setPaidBy(m.userId)}>
-                {m.name}
+            {payers.map((m) => (
+              <button
+                key={m.userId}
+                type="button"
+                aria-pressed={paidBy === m.userId}
+                disabled={m.left}
+                className="disabled:cursor-not-allowed disabled:opacity-70"
+                onClick={() => setPaidBy(m.userId)}
+              >
+                {memberLabel(m.name, m.left)}
               </button>
             ))}
           </div>

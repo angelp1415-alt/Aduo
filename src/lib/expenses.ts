@@ -67,6 +67,9 @@ export function expenseToastMessage(
 ): { text: string; status: DisplayStatus } {
   const status = dashboardStatus(spentCents, plannedCents);
   const pct = usagePct(spentCents, plannedCents);
+  if (pct === null) {
+    return { status, text: `Gasto guardado · ${categoryName} (sin plan todavía)` };
+  }
   const base = `Gasto guardado · ${categoryName} ${pct}%`;
   switch (status) {
     case 'over':
@@ -78,4 +81,14 @@ export function expenseToastMessage(
     default:
       return { status, text: base };
   }
+}
+
+/**
+ * Quien pago un gasto debe ser un miembro ACTIVO de la pareja (1100, G10: la BD no lo impide; lo impide la app).
+ * Al EDITAR se permite conservar el pagador que ya tenia el gasto aunque ya haya salido (`currentPaidBy`), pero
+ * no elegir a otro que haya salido ni a alguien ajeno a la pareja.
+ */
+export function isAllowedPayer(paidBy: string, activeMemberIds: string[], currentPaidBy?: string | null): boolean {
+  if (activeMemberIds.includes(paidBy)) return true;
+  return currentPaidBy != null && paidBy === currentPaidBy;
 }

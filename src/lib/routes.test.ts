@@ -46,3 +46,20 @@ describe('safeNextPath (open redirect)', () => {
     }
   });
 });
+
+describe('isPublicPath: invitacion por enlace', () => {
+  it('/unirse y /unirse/<codigo> son publicos', () => {
+    expect(isPublicPath('/unirse')).toBe(true);
+    expect(isPublicPath('/unirse/ABCDE23456')).toBe(true);
+  });
+
+  it('/onboarding/enlace y prefijos parecidos siguen privados', () => {
+    expect(isPublicPath('/onboarding')).toBe(false);
+    expect(isPublicPath('/onboarding/enlace')).toBe(false);
+    expect(isPublicPath('/unirsex')).toBe(false);
+  });
+
+  it('las rutas publicas existentes no cambian', () => {
+    for (const p of ['/login', '/registro', '/instalar', '/offline', '/auth/callback']) expect(isPublicPath(p)).toBe(true);
+  });
+});

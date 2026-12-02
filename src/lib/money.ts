@@ -38,7 +38,7 @@ export function fromCents(cents: Cents): number {
 }
 
 /**
- * Formato de pantalla "RD$ 73,000" (sin decimales salvo que existan centavos).
+ * Formato de pantalla "RD$ 1,000" (sin decimales salvo que existan centavos).
  * Normaliza el simbolo que devuelva Intl ("RD$" / "DOP") y el espacio.
  */
 export function formatMoney(cents: Cents, opts: { decimals?: 'auto' | 'always' | 'never' } = {}): string {
@@ -50,12 +50,12 @@ export function formatMoney(cents: Cents, opts: { decimals?: 'auto' | 'always' |
   return `${sign}RD$ ${number}`;
 }
 
-/** Valor para inputs editables: "33000" o "416.67" (sin separador de miles). */
+/** Valor para inputs editables: "1000" o "83.33" (sin separador de miles). */
 export function formatInput(cents: Cents): string {
   return plainFormatter.format(fromCents(cents)).replace(/,/g, '');
 }
 
-/** Texto para lectores de pantalla: "73,000 pesos dominicanos". */
+/** Texto para lectores de pantalla: "1,000 pesos dominicanos". */
 export function moneyAriaLabel(cents: Cents): string {
   const abs = Math.abs(cents);
   const units = plainFormatter.format(fromCents(abs));
@@ -65,7 +65,7 @@ export function moneyAriaLabel(cents: Cents): string {
 export type ParseMoneyResult = { ok: true; cents: Cents } | { ok: false; error: string };
 
 /**
- * Parsea lo que escribe el usuario: "33,000", "33000.5", "RD$ 2,800", " 15000 ".
+ * Parsea lo que escribe el usuario: "1,000", "1000.5", "RD$ 250", " 1500 ".
  * Coma = separador de miles (formato es-DO), punto = decimal. Maximo 2 decimales.
  */
 export function parseMoney(input: string): ParseMoneyResult {

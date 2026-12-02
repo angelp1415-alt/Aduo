@@ -9,7 +9,8 @@ import type { Cents } from './money';
 
 export type Frequency = 'mensual' | 'anual';
 export type GroupKind = 'fijo' | 'variable' | 'hijo';
-export type UsageStatus = 'ok' | 'warn' | 'over';
+/** 'noplan' = plan en 0: no hay porcentaje que mostrar (espejo de pct_used NULL en las vistas). */
+export type UsageStatus = 'ok' | 'warn' | 'over' | 'noplan';
 
 export const WARN_THRESHOLD_PCT = 80;
 
@@ -34,14 +35,15 @@ export interface BudgetCategory extends BudgetCategoryInput {
   /** Cuota mensual efectiva (anual prorrateada / 12). */
   monthlyCents: Cents;
   spentCents: Cents;
-  pct: number;
+  /** null = sin plan (plan 0). Nunca NaN/Infinity. */
+  pct: number | null;
   status: UsageStatus;
 }
 
 export interface BudgetGroup extends BudgetGroupInput {
   plannedCents: Cents;
   spentCents: Cents;
-  pct: number;
+  pct: number | null;
   status: UsageStatus;
   categories: BudgetCategory[];
 }
@@ -72,15 +74,15 @@ export function monthlyAmount(plannedCents: Cents, frequency: Frequency): Cents 
   return plannedCents;
 }
 
-/** Porcentaje usado (real / plan), entero redondeado. Plan 0 => 0 (o 100 si ya hubo gasto). */
-export function usagePct(spentCents: Cents, plannedCents: Cents): number {
-  if (plannedCents <= 0) return spentCents > 0 ? 100 : 0;
+/** Porcentaje usado (real / plan), entero redondeado. Plan 0 => null ("sin plan"), sin division por cero. */
+export function usagePct(spentCents: Cents, plannedCents: Cents): number | null {
+  if (plannedCents <= 0) return null;
   return Math.round((spentCents * 100) / plannedCents);
 }
 
-/** <80% ok, 80-99% cerca del limite, >=100% excedido. Comparacion exacta, sin redondeo. */
+/** <80% ok, 80-99% cerca del limite, >=100% excedido; plan 0 = sin plan. Comparacion exacta, sin redondeo. */
 export function usageStatus(spentCents: Cents, plannedCents: Cents): UsageStatus {
-  if (plannedCents <= 0) return spentCents > 0 ? 'over' : 'ok';
+  if (plannedCents <= 0) return 'noplan';
   if (spentCents >= plannedCents) return 'over';
   if (spentCents * 100 >= plannedCents * WARN_THRESHOLD_PCT) return 'warn';
   return 'ok';
@@ -203,6 +205,7 @@ export function monthLabel(date: Date): string {
  *   80% .. <100% -> 'warn'  Cerca del limite
  *   EXACTAMENTE 100% -> 'paid' Pagado / Aportado (se cumplio el plan: NO es un exceso)
  *   > 100%       -> 'over'  Excedido (solo cuando realmente se paso del plan)
+ *   plan 0       -> 'noplan' Sin plan (un gasto sin plan no es "0%" ni "excedido": falta definir el monto)
  * Comparacion exacta en centavos, sin redondear: 99.6% sigue siendo 'warn' aunque muestre "100%".
  *
  * OJO: `usageStatus` (arriba, usado por Presupuesto) conserva la regla anterior
@@ -211,7 +214,7 @@ export function monthLabel(date: Date): string {
 export type DisplayStatus = UsageStatus | 'paid';
 
 export function dashboardStatus(spentCents: Cents, plannedCents: Cents): DisplayStatus {
-  if (plannedCents <= 0) return spentCents > 0 ? 'over' : 'ok';
+  if (plannedCents <= 0) return 'noplan';
   if (spentCents > plannedCents) return 'over';
   if (spentCents === plannedCents) return 'paid';
   if (spentCents * 100 >= plannedCents * WARN_THRESHOLD_PCT) return 'warn';
@@ -267,7 +270,7 @@ export function categoryAlerts(budget: Budget): CategoryAlert[] {
         categoryId: c.id,
         name: c.name,
         kind: status,
-        pct: usagePct(c.spentCents, planned),
+        pct: usagePct(c.spentCents, planned) ?? 0,
         excessCents: Math.max(0, c.spentCents - planned),
         remainingCents: Math.max(0, planned - c.spentCents),
       });

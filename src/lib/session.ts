@@ -2,6 +2,7 @@ import 'server-only';
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import type { User } from '@supabase/supabase-js';
+import { profileRedirect, splitMembers } from './profile';
 import { createClient, type ServerSupabase } from './supabase/server';
 import type { Tables } from './supabase/database.types';
 
@@ -9,7 +10,12 @@ export interface Membership {
   coupleId: string;
   coupleName: string;
   me: Tables<'couple_members'>;
+  /** false hasta que el miembro que se unió con un código complete nombre e ingreso (0900). */
+  profileCompleted: boolean;
+  /** Solo miembros ACTIVOS (left_at NULL, 1100). Todo calculo (ingresos, pagadores, cupo de invitacion) usa esta lista. */
   members: Tables<'couple_members'>[];
+  /** Quienes salieron de la pareja: solo para MOSTRAR nombres (gastos que pagaron, aviso del Dashboard). */
+  formerMembers: Tables<'couple_members'>[];
 }
 
 /** Usuario validado contra Supabase Auth (getUser, no getSession). Cacheado por request. */
@@ -21,7 +27,11 @@ export const getUser = cache(async (): Promise<{ supabase: ServerSupabase; user:
   return { supabase, user };
 });
 
-/** Pareja del usuario (o null si aun no hizo onboarding). RLS limita a su propia pareja. */
+/**
+ * Pareja ACTIVA del usuario (o null si aun no hizo onboarding o ya salio: quien salio se comporta como
+ * "sin pareja" y va a /onboarding). RLS limita a su propia pareja; el filtro left_at es explicito porque quien
+ * salio y entro a otra pareja tiene varias filas (una por pareja).
+ */
 export const getMembership = cache(async (): Promise<Membership | null> => {
   const { supabase, user } = await getUser();
   if (!user) return null;
@@ -30,6 +40,7 @@ export const getMembership = cache(async (): Promise<Membership | null> => {
     .from('couple_members')
     .select('*')
     .eq('user_id', user.id)
+    .is('left_at', null)
     .maybeSingle();
   if (error) throw new Error('No se pudo leer la pareja');
   if (!mine) return null;
@@ -39,15 +50,31 @@ export const getMembership = cache(async (): Promise<Membership | null> => {
     supabase.from('couples').select('id, name').eq('id', mine.couple_id).single(),
   ]);
   if (membersError || coupleError || !couple) throw new Error('No se pudo leer la pareja');
+  // El que se queda puede leer las filas de quienes salieron (RLS 1100): se separan para no mezclarlas con los activos.
+  const { active, former } = splitMembers(members ?? []);
 
-  return { coupleId: mine.couple_id, coupleName: couple.name, me: mine, members: members ?? [mine] };
+  return {
+    coupleId: mine.couple_id,
+    coupleName: couple.name,
+    me: mine,
+    profileCompleted: mine.profile_completed,
+    members: active.length > 0 ? active : [mine],
+    formerMembers: former,
+  };
 });
 
-/** Para paginas de la app: exige sesion y pareja; si no, redirige. */
+/**
+ * Para paginas y Server Actions de la app: exige sesion, pareja y perfil completo; si no, redirige.
+ * El gate de perfil va AQUI (no solo en el layout de (app)) porque las Server Actions no pasan por el
+ * layout: sin esto, un miembro con profile_completed = false podia crear gastos/ajustes llamando a la
+ * accion directamente (auditoria-03 L-2). /onboarding/perfil NO usa esta funcion (sin bucle).
+ */
 export async function requireMembership(): Promise<Membership & { user: User; supabase: ServerSupabase }> {
   const { supabase, user } = await getUser();
   if (!user) redirect('/login');
   const membership = await getMembership();
   if (!membership) redirect('/onboarding');
+  const to = profileRedirect(membership.profileCompleted, 'app');
+  if (to) redirect(to);
   return { ...membership, user, supabase };
 }

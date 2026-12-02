@@ -9,8 +9,8 @@ import { createCoupleAction, joinCoupleAction } from './actions';
 
 type Mode = 'crear' | 'unirme';
 
-export function OnboardingForms() {
-  const [mode, setMode] = useState<Mode>('crear');
+export function OnboardingForms({ initialMode = 'crear' }: { initialMode?: Mode }) {
+  const [mode, setMode] = useState<Mode>(initialMode);
   return (
     <div className="grid gap-4">
       <div className="seg" role="group" aria-label="¿Cómo quieres empezar?">
@@ -41,16 +41,18 @@ function CreateForm() {
         id="coupleName"
         name="coupleName"
         label="Nombre de la pareja"
+        placeholder="Escribe el nombre de la pareja"
         maxLength={80}
         required
-        defaultValue={state.values?.coupleName ?? 'Nuestra pareja'}
+        defaultValue={state.values?.coupleName}
+        hint="Obligatorio. Lo ven los dos."
         error={state.fieldErrors?.coupleName}
       />
       <Field
         id="displayName"
         name="displayName"
         label="¿Cómo te llamamos?"
-        placeholder="Ej.: Ella"
+        placeholder="Escribe tu nombre"
         maxLength={60}
         autoComplete="given-name"
         required
@@ -65,11 +67,11 @@ function CreateForm() {
         autoComplete="off"
         placeholder="0"
         defaultValue={state.values?.income}
-        hint="Puedes cambiarlo luego en Presupuesto."
+        hint="Opcional: si lo dejas vacío queda en RD$ 0. Lo puedes completar luego en Presupuesto."
         error={state.fieldErrors?.income}
       />
       <p className="text-[13px] font-semibold text-muted">
-        Creamos un presupuesto inicial (Fijos, Variables e Hijo(a)) que pueden ajustar.
+        Creamos las categorías (Fijos, Variables e Hijo(a)) con todos los montos en RD$ 0: ustedes escriben cada cifra.
       </p>
       <SubmitButton pendingText="Creando...">Crear pareja</SubmitButton>
     </form>
@@ -77,7 +79,7 @@ function CreateForm() {
 }
 
 function JoinForm() {
-  const [state, action] = useActionState<ActionState<'code' | 'displayName' | 'income'>, FormData>(
+  const [state, action] = useActionState<ActionState<'code'>, FormData>(
     joinCoupleAction,
     {},
   );
@@ -99,27 +101,9 @@ function JoinForm() {
         defaultValue={state.values?.code}
         error={state.fieldErrors?.code}
       />
-      <Field
-        id="join-displayName"
-        name="displayName"
-        label="¿Cómo te llamamos?"
-        placeholder="Ej.: Él"
-        maxLength={60}
-        autoComplete="given-name"
-        required
-        defaultValue={state.values?.displayName}
-        error={state.fieldErrors?.displayName}
-      />
-      <Field
-        id="join-income"
-        name="income"
-        label="Tu ingreso mensual (RD$)"
-        inputMode="decimal"
-        autoComplete="off"
-        placeholder="0"
-        defaultValue={state.values?.income}
-        error={state.fieldErrors?.income}
-      />
+      <p className="text-[13px] font-semibold text-muted">
+        Después de unirte te pediremos tu nombre y tu ingreso mensual: es un paso obligatorio.
+      </p>
       <SubmitButton pendingText="Uniéndome...">Unirme</SubmitButton>
     </form>
   );

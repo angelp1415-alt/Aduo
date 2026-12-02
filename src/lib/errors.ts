@@ -3,6 +3,8 @@
  * Nunca mostrar el mensaje crudo: puede filtrar detalles internos.
  */
 const RPC_MESSAGES: Record<string, string> = {
+  invalid_name: 'Revisa los nombres: son obligatorios y tu nombre no puede ser «Pareja».',
+  invalid_profile_transition: 'Tu perfil ya estaba completo; no se puede volver a marcar como pendiente.',
   not_authenticated: 'Tu sesión expiró. Vuelve a iniciar sesión.',
   already_in_couple: 'Ya perteneces a una pareja.',
   not_in_couple: 'Primero crea o únete a una pareja.',
@@ -36,6 +38,10 @@ export function rpcErrorMessage(error: ErrorLike | null | undefined): string {
   if (key in RPC_MESSAGES) return RPC_MESSAGES[key] ?? GENERIC_ERROR;
   // check_violation del trigger de max 2 miembros
   if (key.includes('couple_full')) return RPC_MESSAGES.couple_full ?? GENERIC_ERROR;
+  // check_violation (23514) del trigger de 0900 sobre profile_completed
+  if (key.includes('invalid_profile_transition')) {
+    return RPC_MESSAGES.invalid_profile_transition ?? GENERIC_ERROR;
+  }
   return dbErrorMessage(error);
 }
 
@@ -45,8 +51,13 @@ export function authErrorMessage(error: ErrorLike | null | undefined): string {
   return GENERIC_ERROR;
 }
 
+/** Trigger de la migracion 1200 (auditoria-05): el pagador de un gasto nuevo ya salio de la pareja. */
+export const PAYER_NOT_ACTIVE_MESSAGE = 'Esa persona ya no está en la pareja. Elige quién pagó.';
+
 /** Codigos SQLSTATE comunes. */
 export function dbErrorMessage(error: ErrorLike | null | undefined): string {
+  // check_violation (23514) con clave propia: se distingue del "valor no valido" generico.
+  if (error?.message?.trim() === 'payer_not_active') return PAYER_NOT_ACTIVE_MESSAGE;
   switch (error?.code) {
     case '23505':
       return 'Ya existe un elemento con ese nombre.';
@@ -54,6 +65,8 @@ export function dbErrorMessage(error: ErrorLike | null | undefined): string {
       return 'Algún valor no es válido.';
     case '23503':
       return 'No se puede completar: hay datos relacionados.';
+    case '22023':
+      return 'Revisa los nombres: son obligatorios.';
     case '42501':
       return 'No tienes permiso para esta acción.';
     default:

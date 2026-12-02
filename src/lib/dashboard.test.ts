@@ -30,9 +30,9 @@ describe('dashboardStatus: exactamente 100% = pagado, solo >100% = excedido', ()
     expect(dashboardStatus(plan + 1, plan)).toBe('over');
     expect(dashboardStatus(peso(1200), plan)).toBe('over');
   });
-  it('plan 0: sin gasto en orden, con gasto excedido', () => {
-    expect(dashboardStatus(0, 0)).toBe('ok');
-    expect(dashboardStatus(1, 0)).toBe('over');
+  it('plan 0: "sin plan", con o sin gasto (no es excedido ni 0%)', () => {
+    expect(dashboardStatus(0, 0)).toBe('noplan');
+    expect(dashboardStatus(1, 0)).toBe('noplan');
   });
   it('usageStatus (Presupuesto) conserva la regla anterior: >=100% over', () => {
     expect(usageStatus(plan, plan)).toBe('over');
@@ -45,11 +45,11 @@ describe('dashboardStatus: exactamente 100% = pagado, solo >100% = excedido', ()
   });
 });
 
-// Ejemplo de docs/diseno/01-pantallas.md: Transporte (6,200 de 6,000) excede en 200.
+// FIXTURE EXPLICITO (montos de ejemplo, NO la plantilla de la app, que nace en 0): Transporte (6,200 de 6,000) excede en 200.
 const groups = [
   { id: 'g1', name: 'Fijos', kind: 'fijo' as const, sortOrder: 1 },
   { id: 'g2', name: 'Variables', kind: 'variable' as const, sortOrder: 2 },
-  { id: 'g3', name: 'Niño(a)', kind: 'hijo' as const, sortOrder: 3 },
+  { id: 'g3', name: 'Hijo(a)', kind: 'hijo' as const, sortOrder: 3 },
 ];
 let n = 0;
 const c = (

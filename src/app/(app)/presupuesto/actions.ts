@@ -3,13 +3,23 @@
 import { revalidatePath } from 'next/cache';
 import type { ActionState } from '@/lib/action-state';
 import { dbErrorMessage } from '@/lib/errors';
-import { fromCents } from '@/lib/money';
+import { freezePastMonthsBeforeIncomeChange } from '@/lib/income-freeze';
+import {
+  adjustmentsToCopy,
+  previousMonthIso,
+  type AdjustmentKind,
+  type AdjustmentLike,
+} from '@/lib/income';
+import { fromCents, toCents } from '@/lib/money';
 import { requireMembership } from '@/lib/session';
 import {
   createCategorySchema,
   fieldErrors,
   formToObject,
+  incomeAdjustmentSchema,
+  monthFirstField,
   updateCategorySchema,
+  updateIncomeAdjustmentSchema,
   updateIncomeSchema,
   uuidField,
 } from '@/lib/validation';
@@ -29,16 +39,175 @@ export async function updateMyIncomeAction(
   const parsed = updateIncomeSchema.safeParse(formToObject(form));
   if (!parsed.success) return { fieldErrors: fieldErrors<IncomeField>(parsed.error) };
 
+  // member = SIEMPRE el usuario de la sesion (nunca un id del formulario).
   const { supabase, user, coupleId } = await requireMembership();
+
+  const { data: me, error: meError } = await supabase
+    .from('couple_members')
+    .select('monthly_income')
+    .eq('couple_id', coupleId)
+    .eq('user_id', user.id)
+    .is('left_at', null)
+    .maybeSingle();
+  if (meError) return { error: dbErrorMessage(meError) };
+  if (!me) return { error: 'No encontramos tu perfil en la pareja.' };
+
+  const oldCents = toCents(me.monthly_income);
+
+  // Cambio de ingreso BASE: se congelan primero los meses pasados (logica compartida con el perfil de reingreso).
+  const freezeError = await freezePastMonthsBeforeIncomeChange(supabase, {
+    coupleId,
+    userId: user.id,
+    oldCents,
+    newCents: parsed.data.income,
+  });
+  if (freezeError) return { error: freezeError };
+
   const { error } = await supabase
     .from('couple_members')
     .update({ display_name: parsed.data.displayName, monthly_income: fromCents(parsed.data.income) })
     .eq('couple_id', coupleId)
-    .eq('user_id', user.id);
+    .eq('user_id', user.id)
+    .is('left_at', null);
   if (error) return { error: dbErrorMessage(error) };
 
   revalidatePath('/', 'layout');
   return { ok: true, message: 'Ingreso actualizado' };
+}
+
+/* ------------------------------------------------------------------ Ajustes de ingreso del mes */
+
+export type AdjustmentField = 'id' | 'month' | 'kind' | 'amount' | 'label' | 'note';
+
+const DUPLICATE_REPLACE = 'Ya tienes un ajuste "Reemplazar" en este mes. Edítalo o bórralo antes de crear otro.';
+
+/** Crea un ajuste del mes PARA MI (member_id sale de la sesion; RLS tambien lo exige). */
+export async function createIncomeAdjustmentAction(
+  _prev: ActionState<AdjustmentField>,
+  form: FormData,
+): Promise<ActionState<AdjustmentField>> {
+  const parsed = incomeAdjustmentSchema.safeParse(formToObject(form));
+  if (!parsed.success) return { fieldErrors: fieldErrors<AdjustmentField>(parsed.error) };
+
+  const { supabase, user, coupleId } = await requireMembership();
+  const { error } = await supabase.from('income_adjustments').insert({
+    couple_id: coupleId,
+    member_id: user.id,
+    month: parsed.data.month,
+    kind: parsed.data.kind,
+    amount: fromCents(parsed.data.amount),
+    label: parsed.data.label,
+    note: parsed.data.note,
+  });
+  if (error) {
+    if (error.code === '23505') return { fieldErrors: { kind: DUPLICATE_REPLACE } };
+    return { error: dbErrorMessage(error) };
+  }
+
+  revalidatePath('/', 'layout');
+  return { ok: true, message: 'Ajuste guardado' };
+}
+
+export async function updateIncomeAdjustmentAction(
+  _prev: ActionState<AdjustmentField>,
+  form: FormData,
+): Promise<ActionState<AdjustmentField>> {
+  const parsed = updateIncomeAdjustmentSchema.safeParse(formToObject(form));
+  if (!parsed.success) return { fieldErrors: fieldErrors<AdjustmentField>(parsed.error) };
+
+  const { supabase, user, coupleId } = await requireMembership();
+  const { data, error } = await supabase
+    .from('income_adjustments')
+    .update({
+      month: parsed.data.month,
+      kind: parsed.data.kind,
+      amount: fromCents(parsed.data.amount),
+      label: parsed.data.label,
+      note: parsed.data.note,
+    })
+    .eq('id', parsed.data.id)
+    .eq('couple_id', coupleId)
+    .eq('member_id', user.id)
+    .select('id');
+  if (error) {
+    if (error.code === '23505') return { fieldErrors: { kind: DUPLICATE_REPLACE } };
+    return { error: dbErrorMessage(error) };
+  }
+  if (!data || data.length === 0) return { error: 'No encontramos ese ajuste (solo puedes editar los tuyos).' };
+
+  revalidatePath('/', 'layout');
+  return { ok: true, message: 'Ajuste actualizado' };
+}
+
+export async function deleteIncomeAdjustmentAction(id: string): Promise<ActionState> {
+  const parsedId = uuidField.safeParse(id);
+  if (!parsedId.success) return { error: 'Ajuste no válido.' };
+
+  const { supabase, user, coupleId } = await requireMembership();
+  const { data, error } = await supabase
+    .from('income_adjustments')
+    .delete()
+    .eq('id', parsedId.data)
+    .eq('couple_id', coupleId)
+    .eq('member_id', user.id)
+    .select('id');
+  if (error) return { error: dbErrorMessage(error) };
+  if (!data || data.length === 0) return { error: 'No encontramos ese ajuste (solo puedes borrar los tuyos).' };
+
+  revalidatePath('/', 'layout');
+  return { ok: true, message: 'Ajuste eliminado' };
+}
+
+/** Copia MIS ajustes del mes anterior al mes indicado (omite repetidos y un segundo 'reemplazar'). */
+export async function copyPreviousAdjustmentsAction(month: string): Promise<ActionState> {
+  const parsedMonth = monthFirstField.safeParse(month);
+  if (!parsedMonth.success) return { error: 'Mes no válido.' };
+
+  const { supabase, user, coupleId } = await requireMembership();
+  const target = parsedMonth.data;
+  const previous = previousMonthIso(target);
+
+  const { data, error } = await supabase
+    .from('income_adjustments')
+    .select('month, kind, amount, label, note')
+    .eq('couple_id', coupleId)
+    .eq('member_id', user.id)
+    .in('month', [previous, target]);
+  if (error) return { error: dbErrorMessage(error) };
+
+  const toLike = (r: { kind: string; amount: number; label: string; note: string | null }): AdjustmentLike => ({
+    kind: r.kind as AdjustmentKind,
+    amountCents: toCents(r.amount),
+    label: r.label,
+    note: r.note,
+  });
+  const rows = data ?? [];
+  const toCopy = adjustmentsToCopy(
+    rows.filter((r) => r.month === previous).map(toLike),
+    rows.filter((r) => r.month === target).map(toLike),
+  );
+  if (toCopy.length === 0) {
+    return { error: 'No hay ajustes del mes anterior para copiar (o ya los tienes en este mes).' };
+  }
+
+  const { error: insertError } = await supabase.from('income_adjustments').insert(
+    toCopy.map((a) => ({
+      couple_id: coupleId,
+      member_id: user.id,
+      month: target,
+      kind: a.kind,
+      amount: fromCents(a.amountCents),
+      label: a.label,
+      note: a.note,
+    })),
+  );
+  if (insertError) {
+    if (insertError.code === '23505') return { error: DUPLICATE_REPLACE };
+    return { error: dbErrorMessage(insertError) };
+  }
+
+  revalidatePath('/', 'layout');
+  return { ok: true, message: toCopy.length === 1 ? 'Copiamos 1 ajuste' : `Copiamos ${toCopy.length} ajustes` };
 }
 
 export async function updateCategoryAction(

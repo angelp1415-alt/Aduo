@@ -11,7 +11,8 @@ import {
   type BudgetGroupInput,
 } from './budget';
 
-// Plantilla sembrada por private.seed_couple_template (supabase/migrations/..._0400).
+// FIXTURE EXPLICITO con montos de ejemplo. NO es la plantilla de la app: desde la migracion 0700
+// private.seed_couple_template siembra estos mismos grupos/nombres con TODOS los montos en 0.
 const groups: BudgetGroupInput[] = [
   { id: 'g-fijo', name: 'Fijos', kind: 'fijo', sortOrder: 1 },
   { id: 'g-var', name: 'Variables', kind: 'variable', sortOrder: 2 },
@@ -35,7 +36,7 @@ const cat = (
   sortOrder: seq,
 });
 
-const template: BudgetCategoryInput[] = [
+const sampleCategories: BudgetCategoryInput[] = [
   cat('g-fijo', 'Apartamento', 15000),
   cat('g-fijo', 'Luz', 2800),
   cat('g-fijo', 'Internet casa', 2000),
@@ -81,18 +82,19 @@ describe('usageStatus / usagePct', () => {
     expect(usageStatus(9_960, 10_000)).toBe('warn');
   });
 
-  it('plan en 0: ok sin gasto, excedido con gasto', () => {
-    expect(usageStatus(0, 0)).toBe('ok');
-    expect(usageStatus(100, 0)).toBe('over');
-    expect(usagePct(0, 0)).toBe(0);
+  it('plan en 0: "sin plan" (sin porcentaje), con o sin gasto', () => {
+    expect(usageStatus(0, 0)).toBe('noplan');
+    expect(usageStatus(100, 0)).toBe('noplan');
+    expect(usagePct(0, 0)).toBeNull();
+    expect(usagePct(100, 0)).toBeNull();
   });
 });
 
-describe('computeBudget con la plantilla sembrada', () => {
+describe('computeBudget con montos de ejemplo (fixture explicito)', () => {
   const budget = computeBudget({
     incomesCents: [3_300_000, 4_000_000],
     groups,
-    categories: template,
+    categories: sampleCategories,
   });
 
   it('totaliza por tipo de grupo (README del esquema)', () => {
@@ -119,6 +121,46 @@ describe('computeBudget con la plantilla sembrada', () => {
   });
 });
 
+describe('computeBudget todo en cero (plantilla 0700)', () => {
+  // Mismos nombres que la plantilla, montos en 0.
+  const zeroCats: BudgetCategoryInput[] = [
+    cat('g-fijo', 'Apartamento', 0),
+    cat('g-var', 'Alimentación', 0),
+    cat('g-hijo', 'Cumpleaños', 0, 'anual'),
+  ];
+
+  it('sin ingresos, sin plan y sin gastos: todo 0, sin NaN ni Infinity', () => {
+    const b = computeBudget({ incomesCents: [0, 0], groups, categories: zeroCats });
+    expect(b.totals).toMatchObject({ incomeCents: 0, planCents: 0, surplusCents: 0, spentCents: 0, overIncome: false });
+    for (const g of b.groups) {
+      expect(g.pct).toBeNull();
+      expect(g.status).toBe('noplan');
+      for (const c of g.categories) {
+        expect(c.pct).toBeNull();
+        expect(Number.isFinite(c.monthlyCents)).toBe(true);
+      }
+    }
+    const all = JSON.stringify(b);
+    expect(all).not.toContain('NaN');
+    expect(all).not.toContain('Infinity');
+  });
+
+  it('gasto sin plan: pct null y estado "sin plan" (no 0%, no 100%)', () => {
+    const apt = zeroCats[0]!;
+    const b = computeBudget({
+      incomesCents: [0],
+      groups,
+      categories: zeroCats,
+      spentByCategory: { [apt.id]: 12_000 },
+    });
+    const c = b.groups[0]!.categories[0]!;
+    expect(c.spentCents).toBe(12_000);
+    expect(c.pct).toBeNull();
+    expect(c.status).toBe('noplan');
+    expect(b.totals.spentCents).toBe(12_000);
+  });
+});
+
 describe('computeBudget casos borde', () => {
   it('excluye categorias inactivas del plan pero cuenta su gasto real', () => {
     const cats = [cat('g-fijo', 'Luz', 2800), cat('g-fijo', 'Vieja', 1000, 'mensual', false)];
@@ -134,17 +176,17 @@ describe('computeBudget casos borde', () => {
   });
 
   it('marca overIncome y sobrante negativo si el plan supera el ingreso', () => {
-    const b = computeBudget({ incomesCents: [1_000_000], groups, categories: template });
+    const b = computeBudget({ incomesCents: [1_000_000], groups, categories: sampleCategories });
     expect(b.totals.surplusCents).toBe(-5_058_334);
     expect(b.totals.overIncome).toBe(true);
   });
 
   it('calcula estado del grupo con el gasto real', () => {
-    const transporte = template.find((c) => c.name === 'Transporte')!;
+    const transporte = sampleCategories.find((c) => c.name === 'Transporte')!;
     const b = computeBudget({
       incomesCents: [7_300_000],
       groups,
-      categories: template,
+      categories: sampleCategories,
       spentByCategory: { [transporte.id]: 620_000 },
     });
     const variables = b.groups.find((g) => g.kind === 'variable')!;

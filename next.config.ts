@@ -56,6 +56,15 @@ const nextConfig: NextConfig = {
     return [
       { source: '/:path*', headers: securityHeaders },
       {
+        // El enlace de invitacion: el no-referrer del handler lo pisaba la regla global (la ULTIMA regla
+        // que coincide gana), por eso esta va despues de '/:path*'. Sin cache: el codigo no se reutiliza.
+        source: '/unirse/:codigo',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'Cache-Control', value: 'no-store' },
+        ],
+      },
+      {
         // El service worker nunca se cachea en HTTP para que las actualizaciones lleguen.
         source: '/sw.js',
         headers: [

@@ -1,5 +1,16 @@
 import Link from 'next/link';
-import { ChevronRight, Lightbulb, Plus, Receipt, UserPlus } from 'lucide-react';
+import {
+  ChevronRight,
+  ClipboardList,
+  Hourglass,
+  Lightbulb,
+  Plus,
+  Receipt,
+  Settings,
+  UserMinus,
+  UserPlus,
+  Wallet,
+} from 'lucide-react';
 import { LogoutButton } from '@/components/layout/LogoutButton';
 import { PageHeader, PageMain } from '@/components/layout/PageHeader';
 import { Money } from '@/components/ui/Money';
@@ -18,7 +29,9 @@ import {
 } from '@/lib/budget';
 import { todayInRD } from '@/lib/dates';
 import { GROUP_ICONS } from '@/lib/icons';
+import { incomesForMonth, monthIso } from '@/lib/income';
 import { formatMoney, toCents } from '@/lib/money';
+import { completedMembers, incomeHeading, leftPartnerText, partnerState, pendingPartnerText } from '@/lib/profile';
 import { requireMembership } from '@/lib/session';
 import { MOTTO, tipOfDay } from '@/lib/tips';
 import { AlertList } from './AlertList';
@@ -32,11 +45,13 @@ import { MonthNav, parseMonthParam } from './presupuesto/MonthNav';
  * Ver `dashboardStatus` en lib/budget.ts. Presupuesto aun usa `usageStatus` (>=100% = excedido).
  */
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
-  const [{ supabase, coupleId, members, coupleName }, params] = await Promise.all([requireMembership(), searchParams]);
+  const [{ supabase, coupleId, members, formerMembers, coupleName, user }, params] = await Promise.all([requireMembership(), searchParams]);
   const month = parseMonthParam(params.mes);
   const { start, end } = monthRange(month);
 
-  const [groupsRes, categoriesRes, expensesRes] = await Promise.all([
+  const monthStr = monthIso(month);
+
+  const [groupsRes, categoriesRes, expensesRes, incomeRes] = await Promise.all([
     supabase.from('budget_groups').select('id, name, kind, sort_order').eq('couple_id', coupleId),
     supabase
       .from('categories')
@@ -48,8 +63,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       .eq('couple_id', coupleId)
       .gte('spent_on', start)
       .lt('spent_on', end),
+    // Ingreso efectivo del mes por persona (0700): base + ajustes del mes.
+    supabase
+      .from('v_member_monthly_income')
+      .select('month, member_id, display_name, base_income, replace_amount, added, subtracted, effective_income')
+      .eq('couple_id', coupleId)
+      .eq('month', monthStr),
   ]);
-  if (groupsRes.error || categoriesRes.error || expensesRes.error) {
+  if (groupsRes.error || categoriesRes.error || expensesRes.error || incomeRes.error) {
     throw new Error('No se pudo cargar el resumen');
   }
 
@@ -58,8 +79,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     spentByCategory[e.category_id] = (spentByCategory[e.category_id] ?? 0) + toCents(e.amount);
   }
 
+  // Solo perfiles completos suman al total y dan nombre (el provisional "Pareja" no es un dato real).
+  const doneMembers = completedMembers(members);
+  const incomes = incomesForMonth(doneMembers, incomeRes.data, monthStr);
+  const partner = partnerState(members, user.id, formerMembers);
+
   const budget = computeBudget({
-    incomesCents: members.map((m) => toCents(m.monthly_income)),
+    incomesCents: incomes.map((i) => i.effectiveCents),
     groups: groupsRes.data.map((g) => ({ id: g.id, name: g.name, kind: g.kind as GroupKind, sortOrder: g.sort_order })),
     categories: categoriesRes.data.map((c) => ({
       id: c.id,
@@ -76,8 +102,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const { totals, groups } = budget;
   const surplus = projectedSurplusCents(budget);
   const alerts = categoryAlerts(budget);
-  const isEmpty = expensesRes.data.length === 0;
-  const names = members.map((m) => m.display_name).join(' y ');
+  const hasExpenses = expensesRes.data.length > 0;
+  // Orden guiado cuando todo parte en cero: 1) ingresos, 2) presupuesto, 3) primer gasto.
+  const needsIncome = totals.incomeCents === 0;
+  const needsPlan = !needsIncome && totals.planCents === 0;
+  const needsExpense = !needsIncome && !needsPlan && !hasExpenses;
+  const names = doneMembers.map((m) => m.display_name).join(' y ');
   const monthParam = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
   const tip = tipOfDay(todayInRD());
 
@@ -89,6 +119,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         actions={
           <>
             <MonthNav month={month} label={monthLabel(month)} />
+            <Link href="/ajustes" className="icon-btn" aria-label="Ajustes">
+              <Settings size={22} aria-hidden="true" />
+            </Link>
             <LogoutButton />
           </>
         }
@@ -96,31 +129,52 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       <PageMain>
         <section className="rounded-lg bg-accent-soft px-4 py-5" aria-labelledby="h-hero">
           <h2 id="h-hero" className="text-[13px] font-semibold text-muted">
-            Ingreso conjunto <Money cents={totals.incomeCents} className="text-xl font-extrabold text-ink" />
+            {incomeHeading(members)} <Money cents={totals.incomeCents} className="text-xl font-extrabold text-ink" />
           </h2>
           <ul className="mt-1 flex flex-wrap gap-x-4 text-[13px] font-semibold text-muted">
-            {members.map((m) => (
-              <li key={m.user_id}>
-                {m.display_name} {formatMoney(toCents(m.monthly_income))}
+            {incomes.map((m) => (
+              <li key={m.userId}>
+                {m.displayName} {formatMoney(m.effectiveCents)}
               </li>
             ))}
           </ul>
-          {surplus >= 0 ? (
-            <p className="mt-4 text-[17px]">
-              Quedan{' '}
-              <Money cents={surplus} className="text-4xl font-extrabold leading-none" />
-            </p>
+          {needsIncome && totals.planCents === 0 ? null : surplus >= 0 ? (
+            <>
+              <p className="mt-4 text-[17px]">
+                Quedan <Money cents={surplus} className="text-4xl font-extrabold leading-none" />
+              </p>
+              <p className="mt-1 text-muted">para otros gastos, viajes o aumentar el ahorro.</p>
+            </>
           ) : (
-            <p className="mt-4 text-[17px] font-bold text-danger">
-              Te pasas <Money cents={-surplus} className="text-4xl font-extrabold leading-none" /> del ingreso
-            </p>
+            <>
+              <p className="mt-4 text-[17px] font-bold text-danger">
+                Te pasas <Money cents={-surplus} className="text-4xl font-extrabold leading-none" /> del ingreso
+              </p>
+              <p className="mt-1 text-muted">Revisa el presupuesto o los gastos del mes.</p>
+            </>
           )}
-          <p className="mt-1 text-muted">
-            {surplus >= 0 ? 'para otros gastos, viajes o aumentar el ahorro.' : 'Revisa el presupuesto o los gastos del mes.'}
-          </p>
         </section>
 
-        {members.length < 2 ? (
+        {needsIncome ? (
+          <GuideCard
+            icon={<Wallet size={40} className="text-accent" aria-hidden="true" />}
+            title="Empieza agregando tus ingresos"
+            text="Todo está en RD$ 0 hasta que lo escriban ustedes. Primero cuéntanos cuánto ganan al mes."
+            href="/presupuesto#ingresos-seccion"
+            cta="Agregar ingresos"
+          />
+        ) : null}
+        {needsPlan ? (
+          <GuideCard
+            icon={<ClipboardList size={40} className="text-accent" aria-hidden="true" />}
+            title="Define tu presupuesto"
+            text="Las categorías están en RD$ 0. Escribe cuánto planean gastar en cada una."
+            href={`/presupuesto?mes=${monthParam}`}
+            cta="Completar categorías"
+          />
+        ) : null}
+
+        {partner.kind === 'alone' ? (
           <Link href="/pareja/invitar" className="card flex items-center gap-3 no-underline">
             <span className="icon-box" aria-hidden="true">
               <UserPlus size={24} />
@@ -131,10 +185,35 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             </span>
           </Link>
         ) : null}
+        {partner.kind === 'left' ? (
+          <Link href="/pareja/invitar" className="card flex items-center gap-3 text-ink no-underline">
+            <span className="icon-box" aria-hidden="true">
+              <UserMinus size={24} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <strong className="block">{leftPartnerText(partner.name)}</strong>
+              <span className="text-[13px] font-semibold text-accent">Invitar a otra persona</span>
+            </span>
+            <ChevronRight size={20} className="flex-none text-muted" aria-hidden="true" />
+          </Link>
+        ) : null}
+        {partner.kind === 'pending' ? (
+          <section className="card flex items-center gap-3" aria-label="Tu pareja">
+            <span className="icon-box" aria-hidden="true">
+              <Hourglass size={24} />
+            </span>
+            <p className="min-w-0 flex-1">
+              <strong className="block">{pendingPartnerText(partner.name)}</strong>
+              <span className="text-[13px] font-semibold text-muted">
+                El total del mes se completa cuando ponga su ingreso.
+              </span>
+            </p>
+          </section>
+        ) : null}
 
         <AlertList alerts={alerts} monthKey={monthParam} />
 
-        {isEmpty ? (
+        {needsExpense ? (
           <div className="card grid justify-items-center gap-2 py-6 text-center">
             <Receipt size={40} className="text-accent" aria-hidden="true" />
             <p className="font-bold">Anota tu primer gasto; todo suma.</p>
@@ -149,7 +228,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <div className="flex items-baseline justify-between gap-2">
             <h2 id="h-g">Planeado vs real</h2>
             <span className="text-[13px] font-semibold text-muted">
-              {formatMoney(totals.spentCents)} de {formatMoney(totals.planCents)}
+              {totals.planCents > 0
+                ? `${formatMoney(totals.spentCents)} de ${formatMoney(totals.planCents)}`
+                : totals.spentCents > 0
+                  ? `${formatMoney(totals.spentCents)} gastados · sin plan`
+                  : 'Sin plan todavía'}
             </span>
           </div>
           {groups.map((g) => {
@@ -169,7 +252,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                   <div className="min-w-0 flex-1">
                     <h3 className="text-[17px] font-bold">{g.name}</h3>
                     <div className="text-[13px] font-semibold text-muted">
-                      <Money cents={g.spentCents} className="font-extrabold text-ink" /> de {formatMoney(g.plannedCents)} · {pct}%
+                      <Money cents={g.spentCents} className="font-extrabold text-ink" />{' '}
+                      {pct === null ? (g.spentCents > 0 ? 'gastados · sin plan' : 'Sin plan todavía') : `de ${formatMoney(g.plannedCents)} · ${pct}%`}
                     </div>
                   </div>
                   <StatusBadge status={status} label={status === 'paid' ? paidLabel(g.name) : undefined} />
@@ -185,7 +269,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               </Link>
             );
           })}
-          <p className="text-[13px] font-semibold text-muted">La línea marca el 80% del plan.</p>
+          {totals.planCents > 0 ? (
+            <p className="text-[13px] font-semibold text-muted">La línea marca el 80% del plan.</p>
+          ) : null}
         </section>
 
         <Link href={`/gastos?mes=${monthParam}`} className="card flex items-center gap-3 text-ink no-underline">
@@ -216,5 +302,31 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <p className="footer-motto">{MOTTO}</p>
       </PageMain>
     </>
+  );
+}
+
+/** Tarjeta de siguiente paso cuando todo esta en cero (estado vacio guiado). */
+function GuideCard({
+  icon,
+  title,
+  text,
+  href,
+  cta,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  text: string;
+  href: string;
+  cta: string;
+}) {
+  return (
+    <section className="card grid justify-items-center gap-2 py-6 text-center" aria-label={title}>
+      {icon}
+      <h2>{title}</h2>
+      <p className="text-muted">{text}</p>
+      <Link href={href} className="btn btn-primary mt-2">
+        {cta}
+      </Link>
+    </section>
   );
 }

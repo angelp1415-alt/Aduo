@@ -1,4 +1,6 @@
--- verify.sql: comprobaciones de SOLO LECTURA tras aplicar apply-all.sql (o las migraciones 0100..0600).
+-- verify.sql: comprobaciones de SOLO LECTURA tras aplicar apply-all.sql (o apply-0700.sql / apply-0900.sql, o las
+-- migraciones 0100..0700; la 0800 de auditoria-02 es aparte: chequeo 27; la 0900 (tiempo real + perfil): chequeos 28-33;
+-- la 1000 (guard de nombre, auditoria-03): chequeo 34; la 1100 (salir de la pareja, soft-leave): chequeos 35-40).
 -- Ninguna sentencia modifica datos ni esquema (solo SELECT sobre catalogos). Se puede correr en produccion.
 --
 -- USO EN EL SQL EDITOR DE SUPABASE: el editor muestra solo el resultado de la ULTIMA sentencia.
@@ -9,7 +11,7 @@
 
 -- =====================================================================================================
 -- 1) RLS activo por tabla (schemas public y private)
--- Esperado: las 8 tablas de public con rls_enabled = true; private.invitation_attempts con true.
+-- Esperado: las 9 tablas de public (8 + income_adjustments) con rls_enabled = true; private.invitation_attempts con true.
 --   force_rls = false en todas (decision documentada en auditoria I-1). relkind 'v' = vistas (RLS no aplica).
 --   owner = 'postgres' en todo.
 -- =====================================================================================================
@@ -25,7 +27,7 @@ order by n.nspname, c.relkind, c.relname;
 -- 2) Politicas por tabla
 -- 2a) Detalle. Esperado (cmd por tabla): couples SELECT,UPDATE; couple_members SELECT,UPDATE;
 --     budget_groups/categories/expenses/goals SELECT,INSERT,UPDATE,DELETE; monthly_snapshots SELECT,INSERT,UPDATE;
---     invitations SELECT. Todas con roles = {authenticated}. Total 24 politicas.
+--     invitations SELECT. income_adjustments SELECT,INSERT,UPDATE,DELETE (0700). Todas con roles = {authenticated}. Total 28 politicas.
 -- =====================================================================================================
 select tablename, policyname, cmd, roles, qual as using_expr, with_check
 from pg_policies
@@ -33,7 +35,7 @@ where schemaname = 'public'
 order by tablename, cmd, policyname;
 
 -- 2b) Conteo por tabla. Esperado: couples 2, couple_members 2, budget_groups 4, categories 4, expenses 4,
---     goals 4, monthly_snapshots 3, invitations 1 (suma 24). Una tabla con 0 = RLS la deja sin acceso (ok para
+--     goals 4, monthly_snapshots 3, invitations 1, income_adjustments 4 (suma 28). Una tabla con 0 = RLS la deja sin acceso (ok para
 --     operaciones sin politica; solo deberia pasar con INSERT/DELETE de couples/couple_members/invitations).
 select c.relname as tabla, count(p.policyname) as politicas
 from pg_class c
@@ -53,7 +55,8 @@ where schemaname = 'public' and roles && array['anon', 'public']::name[];
 -- 3a) Nivel TABLA (has_table_privilege no cuenta privilegios de columna).
 --     Esperado authenticated: couples SELECT; couple_members SELECT; budget_groups, categories, expenses, goals
 --     SELECT,INSERT,DELETE; monthly_snapshots SELECT,INSERT; invitations (nada a nivel tabla);
---     v_monthly_group_totals y v_monthly_totals SELECT. Esperado anon: privs = NULL en todas.
+--     income_adjustments SELECT,INSERT,DELETE (0700); v_monthly_group_totals, v_monthly_totals y v_member_monthly_income
+--     SELECT. Esperado anon: privs = NULL en todas.
 --     Nunca debe aparecer TRUNCATE, REFERENCES ni TRIGGER.
 -- =====================================================================================================
 select c.relname as objeto, c.relkind, r.role,
@@ -67,10 +70,11 @@ group by c.relname, c.relkind, r.role
 order by c.relname, r.role;
 
 -- 3b) Nivel COLUMNA para authenticated: columnas actualizables. Esperado:
---     couples (name); couple_members (display_name, monthly_income);
+--     couples (name); couple_members (display_name, monthly_income, profile_completed [0900]);
 --     budget_groups (name, kind, sort_order); categories (group_id, name, planned_amount, frequency, is_active, sort_order);
 --     expenses (category_id, paid_by, amount, spent_on, note); goals (name, target_total, monthly_contribution, accumulated);
---     monthly_snapshots (total_income, total_planned, total_spent, surplus, details); invitations (ninguna).
+--     monthly_snapshots (total_income, total_planned, total_spent, surplus, details); invitations (ninguna);
+--     income_adjustments (month, kind, amount, label, note) (0700).
 --     NUNCA: couple_id, user_id, created_by, id, created_at, updated_at, monthly_amount (generada).
 select c.relname as tabla,
        string_agg(a.attname, ', ' order by a.attnum) as columnas_update
@@ -123,6 +127,9 @@ order by a.attname;
 --     EXECUTE: create_couple / create_invitation / accept_invitation: anon = false, authenticated = true.
 --              private.is_couple_member: anon = false, authenticated = true.
 --              private.seed_couple_template: anon = false, authenticated = false.
+--     0900: private.rt_expense_changed, rt_income_adjustment_changed, rt_member_changed (SECURITY DEFINER, search_path="")
+--           y guard_member_profile (invoker): anon = false y authenticated = false (los triggers no necesitan EXECUTE).
+--           private.couple_topic_id(text): anon = false, authenticated = true (la politica de realtime.messages la usa).
 --     set_updated_at y enforce_max_two_members son funciones trigger (no SECURITY DEFINER): EXECUTE a PUBLIC por
 --     defecto (anon = true); no son invocables directamente y anon no tiene USAGE en private (ver seccion 8).
 -- =====================================================================================================
@@ -238,6 +245,8 @@ order by 1;
 --   [ ] Auth > URL Configuration: Redirect URLs sin comodines amplios; Site URL correcta.
 --   [ ] Auth > Providers/Rate limits: confirmacion de email activa, proteccion de contrasenas filtradas, CAPTCHA (M-4).
 --   [ ] Data API: si no usas GraphQL, considerar deshabilitar pg_graphql (introspeccion para anon).
+--   [ ] (0900) Dashboard > Realtime > Settings: DESACTIVAR "Allow public access" (solo canales privados con autorizacion RLS) y
+--       no exponer el schema `realtime` en "Exposed schemas" (la politica de realtime.messages decide por el topic de contexto).
 
 -- =====================================================================================================
 -- 9) Extensiones y consistencia de esquema
@@ -254,10 +263,13 @@ from pg_class c
 join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public'
 where c.relkind in ('r', 'p', 'v', 'm', 'f')
   and c.relname not in ('couples', 'couple_members', 'budget_groups', 'categories', 'expenses', 'goals',
-                        'monthly_snapshots', 'invitations', 'v_monthly_group_totals', 'v_monthly_totals');
+                        'monthly_snapshots', 'invitations', 'income_adjustments',
+                        'v_monthly_group_totals', 'v_monthly_totals', 'v_member_monthly_income');
 
 -- 9c) FK sin indice de soporte (regla DBA). Esperado: solo las ya conocidas en REVISION A3
 --     (couples.created_by, expenses.created_by, invitations.created_by, invitations.used_by).
+--     Falsos positivos esperables: columnas NO iniciales de FKs compuestas (expenses.paid_by, income_adjustments.member_id):
+--     esta consulta solo mira indkey[0]; las cubren idx_expenses_paid_by e idx_income_adjustments_member_month (couple_id, x).
 select c.conrelid::regclass as tabla, a.attname as columna_fk
 from pg_constraint c
 join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any (c.conkey)
@@ -265,10 +277,28 @@ where c.contype = 'f' and c.connamespace = 'public'::regnamespace
   and not exists (select 1 from pg_index i where i.indrelid = c.conrelid and i.indkey[0] = a.attnum)
 order by 1, 2;
 
+-- 9d) Tiempo real (0900), detalle de solo lectura.
+--     Esperado: una politica rt_couple_broadcast_select (SELECT, {authenticated}) en realtime.messages y NINGUNA con INSERT/ALL;
+--     RLS activo; y 0 filas de public en la publication supabase_realtime (segunda consulta).
+select p.policyname, p.cmd, p.roles, p.qual as using_expr, c.relrowsecurity as rls_enabled
+from pg_policies p
+join pg_class c on c.oid = to_regclass('realtime.messages')
+where p.schemaname = 'realtime' and p.tablename = 'messages';
+
+select pubname, schemaname, tablename from pg_publication_tables
+where pubname = 'supabase_realtime' and schemaname = 'public';
+
 -- =====================================================================================================
 -- 10) RESUMEN (dejar SIEMPRE como ultima sentencia: es lo que muestra el SQL Editor al correr todo)
--- Esperado: todas las filas con ok = true. ok = NULL en 'postgrest_no_expone_private' = no se pudo leer (ver 8b).
+-- Esperado: todas las filas (33 desde 0900; la 27 da false mientras 0800 no este aplicada; 28-33 dan false mientras 0900 no este
+-- aplicada) con ok = true. ok = NULL en 'postgrest_no_expone_private' = no se pudo leer (ver 8b).
+-- 32 (realtime.send/messages) depende de la version de Realtime del proyecto; 33 = ninguna tabla de public en la publication
+-- supabase_realtime (la ruta postgres_changes queda cerrada: ver decision en la 0900).
 -- 'authenticated_usage_private' es informativo (true por diseno, ver REVISION C2).
+-- 35-40 (1100) dan false mientras la 1100 no este aplicada. Nota sobre 34: depende de que el cuerpo del guard contenga el texto '200B';
+-- la 1000 lo tiene solo en un comentario FUERA del cuerpo, asi que 34 puede dar false con la 1000 aplicada (la 1100 redefine el guard y
+-- lo incluye en un comentario del cuerpo). Ver REVISION G.
+-- 41 (1200, docs/seguridad/auditoria-05.md) da false mientras la 1200 no este aplicada.
 -- =====================================================================================================
 select chk as chequeo, ok, detalle
 from (
@@ -282,9 +312,9 @@ from (
                     where c.oid = to_regclass('private.invitation_attempts')), false),
          'tabla de intentos con RLS'
   union all
-  select 3, 'politicas_public_total_24',
-         (select count(*) from pg_policies where schemaname = 'public') = 24,
-         'couples 2, couple_members 2, budget_groups 4, categories 4, expenses 4, goals 4, snapshots 3, invitations 1'
+  select 3, 'politicas_public_total_28',
+         (select count(*) from pg_policies where schemaname = 'public') = 28,
+         'couples 2, couple_members 2, budget_groups 4, categories 4, expenses 4, goals 4, snapshots 3, invitations 1, income_adjustments 4'
   union all
   select 4, 'sin_politicas_para_anon_o_public',
          not exists (select 1 from pg_policies where schemaname = 'public' and roles && array['anon', 'public']::name[]),
@@ -310,7 +340,7 @@ from (
          and coalesce((select bool_and(has_table_privilege('authenticated', c.oid, 'SELECT'))
                          from pg_class c join pg_namespace s on s.oid = c.relnamespace
                         where s.nspname = 'public' and c.relkind = 'v'), false),
-         'solo SELECT en las 2 vistas'
+         'solo SELECT en las 3 vistas'
   union all
   select 8, 'vistas_security_invoker',
          coalesce((select bool_and(coalesce(c.reloptions @> array['security_invoker=true'], false))
@@ -385,5 +415,224 @@ from (
                            where r.rolname = 'authenticator' and cfg like 'pgrst.db_schemas=%'
                            limit 1) as v) q),
          'Dashboard > Settings > API > Exposed schemas'
+  union all
+  select 21, 'income_adjustments_rls_y_politicas_por_operacion',
+         coalesce((select c.relrowsecurity from pg_class c where c.oid = to_regclass('public.income_adjustments')), false)
+         and (select count(*) from pg_policies where schemaname = 'public' and tablename = 'income_adjustments') = 4
+         and (select count(distinct cmd) from pg_policies
+               where schemaname = 'public' and tablename = 'income_adjustments'
+                 and cmd in ('SELECT', 'INSERT', 'UPDATE', 'DELETE')) = 4,
+         'RLS activo y 4 politicas (SELECT/INSERT/UPDATE/DELETE) en income_adjustments'
+  union all
+  select 22, 'income_adjustments_sin_acceso_anon_ni_public',
+         to_regclass('public.income_adjustments') is not null
+         and to_regclass('public.v_member_monthly_income') is not null
+         and not has_any_column_privilege('anon', to_regclass('public.income_adjustments')::oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+         and not has_table_privilege('anon', to_regclass('public.income_adjustments')::oid, 'DELETE,TRUNCATE,TRIGGER')
+         and not has_any_column_privilege('anon', to_regclass('public.v_member_monthly_income')::oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+         and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'income_adjustments'
+                            and roles && array['anon', 'public']::name[]),
+         'anon sin privilegios ni politicas sobre ajustes de ingreso'
+  union all
+  select 23, 'income_adjustments_privilegios_minimos_authenticated',
+         to_regclass('public.income_adjustments') is not null
+         and has_table_privilege('authenticated', to_regclass('public.income_adjustments')::oid, 'SELECT')
+         and has_table_privilege('authenticated', to_regclass('public.income_adjustments')::oid, 'INSERT')
+         and has_table_privilege('authenticated', to_regclass('public.income_adjustments')::oid, 'DELETE')
+         and not has_table_privilege('authenticated', to_regclass('public.income_adjustments')::oid, 'TRUNCATE,REFERENCES,TRIGGER')
+         and has_column_privilege('authenticated', to_regclass('public.income_adjustments')::oid, 'amount', 'UPDATE')
+         and not has_column_privilege('authenticated', to_regclass('public.income_adjustments')::oid, 'couple_id', 'UPDATE')
+         and not has_column_privilege('authenticated', to_regclass('public.income_adjustments')::oid, 'member_id', 'UPDATE')
+         and not has_column_privilege('authenticated', to_regclass('public.income_adjustments')::oid, 'created_by', 'UPDATE'),
+         'couple_id/member_id/created_by inmutables; sin TRUNCATE/REFERENCES/TRIGGER'
+  union all
+  select 24, 'income_adjustments_fk_compuesta_indice_unico_y_amount_sin_default',
+         exists (select 1 from pg_constraint
+                  where conname = 'fk_income_adjustments_member' and conrelid = to_regclass('public.income_adjustments')
+                    and contype = 'f' and array_length(conkey, 1) = 2)
+         and exists (select 1 from pg_indexes
+                      where schemaname = 'public' and indexname = 'uq_income_adjustments_replace_month'
+                        and indexdef ilike '%unique%' and indexdef ilike '%reemplazar%')
+         and not exists (select 1 from pg_attrdef d
+                          where d.adrelid = to_regclass('public.income_adjustments')
+                            and d.adnum = (select a.attnum from pg_attribute a
+                                            where a.attrelid = d.adrelid and a.attname = 'amount')),
+         'FK (couple_id, member_id) -> couple_members, unico parcial de reemplazar y amount SIN default'
+  union all
+  select 25, 'v_member_monthly_income_security_invoker_solo_select',
+         to_regclass('public.v_member_monthly_income') is not null
+         and coalesce((select c.reloptions @> array['security_invoker=true'] from pg_class c
+                        where c.oid = to_regclass('public.v_member_monthly_income')), false)
+         and has_table_privilege('authenticated', to_regclass('public.v_member_monthly_income')::oid, 'SELECT')
+         and not has_table_privilege('authenticated', to_regclass('public.v_member_monthly_income')::oid,
+                                     'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'),
+         'vista de ingreso efectivo: hereda RLS y solo SELECT'
+  union all
+  select 26, 'seed_plantilla_todo_en_cero',
+         coalesce((select p.prosrc !~ '[0-9]+\.[0-9]+' and p.prosrc ~ '0::numeric'
+                     from pg_proc p where p.oid = to_regprocedure('private.seed_couple_template(uuid)')), false)
+         and coalesce((select p.prosrc like '%invalid_name%' and p.prosrc not like '%''Nuestra pareja''%'
+                         from pg_proc p where p.oid = to_regprocedure('public.create_couple(text,text,numeric)')), false),
+         'plantilla sin montos (solo 0) y create_couple sin nombres inventados (0700)'
+  union all
+  select 27, 'dinero_sin_nan_y_vistas_sin_overflow (0800; false si 0800 no se aplico)',
+         (select count(*) from pg_constraint
+           where contype = 'c' and convalidated
+             and conname in ('ck_couple_members_income_not_nan', 'ck_income_adjustments_amount_not_nan',
+                             'ck_categories_planned_not_nan', 'ck_expenses_amount_not_nan',
+                             'ck_goals_amounts_not_nan', 'ck_monthly_snapshots_amounts_not_nan',
+                             'ck_income_adjustments_month_range')) = 7
+         and coalesce((select pg_get_viewdef('public.v_member_monthly_income'::regclass) ilike '%least(%'), false)
+         and coalesce((select pg_get_viewdef('public.v_monthly_totals'::regclass) ilike '%least(%'), false),
+         '6 CHECK <> NaN + rango de mes de ajustes; ingreso efectivo y total_income acotados a 9,999,999,999.99'
+  union all
+  select 28, 'profile_completed_columna_default_y_grants (0900)',
+         exists (select 1 from pg_attribute a
+                  where a.attrelid = 'public.couple_members'::regclass and a.attname = 'profile_completed' and not a.attisdropped
+                    and a.atttypid = 'boolean'::regtype and a.attnotnull
+                    and has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE')
+                    and not has_column_privilege('anon', a.attrelid, a.attnum, 'UPDATE')
+                    and exists (select 1 from pg_attrdef d
+                                 where d.adrelid = a.attrelid and d.adnum = a.attnum
+                                   and pg_get_expr(d.adbin, d.adrelid) = 'false'))
+         and not exists (select 1 from pg_attribute a
+                          where a.attrelid = 'public.couple_members'::regclass and a.attname in ('couple_id', 'user_id', 'joined_at')
+                            and has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE')),
+         'boolean not null default false; authenticated actualiza profile_completed y NO couple_id/user_id/joined_at'
+  union all
+  select 29, 'profile_guard_trigger_y_rpc_actualizadas (0900)',
+         exists (select 1 from pg_trigger t
+                  where t.tgrelid = 'public.couple_members'::regclass and t.tgname = 'trg_couple_members_profile_guard'
+                    and not t.tgisinternal and t.tgenabled <> 'D')
+         and not coalesce(has_function_privilege('authenticated', to_regprocedure('private.guard_member_profile()'), 'EXECUTE'), true)
+         and coalesce((select p.prosrc like '%profile_completed%' and p.prosrc like '%too_many_attempts%'
+                         from pg_proc p where p.oid = to_regprocedure('public.accept_invitation(text)')), false)
+         and coalesce((select p.prosrc like '%profile_completed%' and p.prosrc like '%invalid_name%'
+                         from pg_proc p where p.oid = to_regprocedure('public.create_couple(text,text,numeric)')), false),
+         'trigger false->true activo; accept_invitation (conserva too_many_attempts) y create_couple fijan profile_completed'
+  union all
+  select 30, 'realtime_politica_privada_por_pareja (0900)',
+         to_regclass('realtime.messages') is not null
+         and coalesce((select c.relrowsecurity from pg_class c where c.oid = to_regclass('realtime.messages')), false)
+         and (select count(*) from pg_policies
+               where schemaname = 'realtime' and tablename = 'messages' and policyname = 'rt_couple_broadcast_select'
+                 and cmd = 'SELECT' and roles = array['authenticated']::name[]) = 1
+         and not exists (select 1 from pg_policies
+                          where schemaname = 'realtime' and tablename = 'messages'
+                            and (cmd in ('INSERT', 'ALL') and roles && array['authenticated', 'anon', 'public']::name[]
+                                 or roles && array['anon', 'public']::name[]))
+         and to_regprocedure('private.couple_topic_id(text)') is not null
+         and not coalesce(has_function_privilege('anon', to_regprocedure('private.couple_topic_id(text)'), 'EXECUTE'), true),
+         'RLS en realtime.messages; SELECT solo authenticated con is_couple_member(topic); sin INSERT ni anon (clientes no emiten)'
+  union all
+  select 31, 'realtime_triggers_definer_sin_execute_para_clientes (0900)',
+         (select count(*) from pg_trigger t
+           where not t.tgisinternal and t.tgenabled <> 'D'
+             and ((t.tgrelid = to_regclass('public.expenses') and t.tgname = 'trg_expenses_realtime')
+               or (t.tgrelid = to_regclass('public.income_adjustments') and t.tgname = 'trg_income_adjustments_realtime')
+               or (t.tgrelid = to_regclass('public.couple_members') and t.tgname = 'trg_couple_members_realtime'))) = 3
+         and (select count(*) from pg_proc p
+               where p.oid in (to_regprocedure('private.rt_expense_changed()'),
+                               to_regprocedure('private.rt_income_adjustment_changed()'),
+                               to_regprocedure('private.rt_member_changed()'))
+                 and p.prosecdef and coalesce(p.proconfig @> array['search_path=""'], false)
+                 and not has_function_privilege('anon', p.oid, 'EXECUTE')
+                 and not has_function_privilege('authenticated', p.oid, 'EXECUTE')) = 3,
+         '3 triggers AFTER en expenses/income_adjustments/couple_members; funciones SECURITY DEFINER, search_path vacio, sin EXECUTE'
+  union all
+  select 32, 'realtime_send_y_messages_disponibles (0900; depende de la version de Realtime)',
+         to_regprocedure('realtime.send(jsonb,text,text,boolean)') is not null and to_regclass('realtime.messages') is not null,
+         'sin realtime.send los triggers solo emiten WARNING y no hay eventos'
+  union all
+  select 33, 'ninguna_tabla_public_en_publication_supabase_realtime (0900)',
+         not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public'),
+         'postgres_changes cerrado (sus DELETE no pasan por RLS ni se filtran por couple_id)'
+  union all
+  select 34, 'guard_nombre_unicode_y_renombrar_completo (1000, auditoria-03 L-1)',
+         coalesce((select pg_get_triggerdef(t.oid) like '%UPDATE OF profile_completed, display_name%'
+                     from pg_trigger t
+                    where t.tgrelid = 'public.couple_members'::regclass and t.tgname = 'trg_couple_members_profile_guard'
+                      and not t.tgisinternal and t.tgenabled <> 'D'), false)
+         and coalesce((select p.prosrc like '%NFKC%' and p.prosrc like '%200B%'
+                         from pg_proc p where p.oid = to_regprocedure('private.guard_member_profile()')), false)
+         and not coalesce(has_function_privilege('authenticated', to_regprocedure('private.guard_member_profile()'), 'EXECUTE'), true),
+         'false hasta aplicar la 1000: guard normaliza (NFKC, ancho cero, espacios Unicode) y valida tambien al renombrar'
+  union all
+  select 35, 'left_at_columna_y_sin_update_para_clientes (1100)',
+         exists (select 1 from pg_attribute a
+                  where a.attrelid = 'public.couple_members'::regclass and a.attname = 'left_at' and not a.attisdropped
+                    and a.atttypid = 'timestamptz'::regtype and not a.attnotnull and not a.atthasdef
+                    and has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT')
+                    and not has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE')
+                    and not has_column_privilege('authenticated', a.attrelid, a.attnum, 'INSERT')
+                    and not has_column_privilege('anon', a.attrelid, a.attnum, 'SELECT')
+                    and not has_column_privilege('anon', a.attrelid, a.attnum, 'UPDATE')),
+         'false hasta aplicar la 1100: timestamptz NULL (NULL = activo); authenticated la lee pero solo se escribe por leave_couple()'
+  union all
+  select 36, 'indice_unico_parcial_un_usuario_una_pareja_activa (1100)',
+         exists (select 1 from pg_indexes
+                  where schemaname = 'public' and tablename = 'couple_members' and indexname = 'uq_couple_members_active_user'
+                    and indexdef ilike '%unique%' and indexdef ilike '%(user_id)%' and indexdef ilike '%left_at is null%')
+         and not exists (select 1 from pg_constraint
+                          where conrelid = to_regclass('public.couple_members') and conname = 'uq_couple_members_user')
+         and exists (select 1 from pg_constraint
+                      where conrelid = to_regclass('public.couple_members') and conname = 'pk_couple_members'
+                        and contype = 'p' and array_length(conkey, 1) = 2),
+         'unique parcial (user_id) where left_at is null; sin el unique global; pk (couple_id, user_id) intacta para las FK compuestas'
+  union all
+  select 37, 'leave_couple_definer_sin_parametros_solo_authenticated (1100)',
+         coalesce((select p.pronargs = 0 and p.prorettype = 'void'::regtype and p.prosecdef
+                          and coalesce(p.proconfig @> array['search_path=""'], false)
+                     from pg_proc p where p.oid = to_regprocedure('public.leave_couple()')), false)
+         and not coalesce(has_function_privilege('anon', to_regprocedure('public.leave_couple()'), 'EXECUTE'), true)
+         and coalesce(has_function_privilege('authenticated', to_regprocedure('public.leave_couple()'), 'EXECUTE'), false),
+         'leave_couple(): sin parametros (identidad = auth.uid()), void, SECURITY DEFINER, search_path vacio; anon sin EXECUTE'
+  union all
+  select 38, 'miembro_activo_en_helper_trigger_max2_y_rpc (1100)',
+         coalesce((select p.prosrc like '%left_at is null%' from pg_proc p where p.oid = to_regprocedure('private.is_couple_member(uuid)')), false)
+         and coalesce((select p.prosrc like '%left_at is null%' from pg_proc p where p.oid = to_regprocedure('private.enforce_max_two_members()')), false)
+         and coalesce((select pg_get_triggerdef(t.oid) ilike '%UPDATE OF left_at%'
+                         from pg_trigger t
+                        where t.tgrelid = to_regclass('public.couple_members') and t.tgname = 'trg_couple_members_max2'
+                          and not t.tgisinternal and t.tgenabled <> 'D'), false)
+         and coalesce((select p.prosrc like '%left_at is null%' from pg_proc p where p.oid = to_regprocedure('public.create_couple(text,text,numeric)')), false)
+         and coalesce((select p.prosrc like '%left_at is null%' from pg_proc p where p.oid = to_regprocedure('public.create_invitation(integer)')), false)
+         and coalesce((select p.prosrc like '%left_at is null%' and p.prosrc like '%too_many_attempts%' and p.prosrc like '%profile_completed%'
+                         from pg_proc p where p.oid = to_regprocedure('public.accept_invitation(text)')), false),
+         'is_couple_member, trigger max 2 (insert + update of left_at), create_couple, create_invitation y accept_invitation (conserva too_many_attempts) solo cuentan activos'
+  union all
+  select 39, 'vista_ingreso_sin_miembros_salidos_y_guard_reingreso (1100)',
+         coalesce((select pg_get_viewdef('public.v_member_monthly_income'::regclass) ilike '%left_at%'
+                          and (select count(*) from pg_attribute a
+                                where a.attrelid = 'public.v_member_monthly_income'::regclass and a.attnum > 0 and not a.attisdropped) = 9
+                          and coalesce(c.reloptions @> array['security_invoker=true'], false)
+                     from pg_class c where c.oid = to_regclass('public.v_member_monthly_income')), false)
+         and coalesce((select p.prosrc like '%left_at%' and p.prosrc like '%invalid_profile_transition%'
+                         from pg_proc p where p.oid = to_regprocedure('private.guard_member_profile()')), false),
+         'v_member_monthly_income (9 columnas, security_invoker) filtra por left_at; guard de perfil permite el reingreso (true -> false solo si left_at pasa de NOT NULL a NULL)'
+  union all
+  select 40, 'realtime_member_left_trigger_definer_sin_execute (1100)',
+         coalesce((select pg_get_triggerdef(t.oid) ilike '%AFTER UPDATE OF left_at%'
+                     from pg_trigger t
+                    where t.tgrelid = to_regclass('public.couple_members') and t.tgname = 'trg_couple_members_left_realtime'
+                      and not t.tgisinternal and t.tgenabled <> 'D'), false)
+         and coalesce((select p.prosecdef and coalesce(p.proconfig @> array['search_path=""'], false)
+                              and p.prosrc like '%member_left%'
+                              and not has_function_privilege('anon', p.oid, 'EXECUTE')
+                              and not has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                         from pg_proc p where p.oid = to_regprocedure('private.rt_member_presence_changed()')), false),
+         'evento member_left (y member_joined de reingreso): trigger AFTER UPDATE OF left_at, SECURITY DEFINER, search_path vacio, sin EXECUTE para clientes'
+  union all
+  select 41, 'pagador_de_gasto_nuevo_solo_miembro_activo (1200, auditoria-05)',
+         coalesce((select pg_get_triggerdef(t.oid) ilike '%BEFORE INSERT OR UPDATE OF paid_by%'
+                     from pg_trigger t
+                    where t.tgrelid = to_regclass('public.expenses') and t.tgname = 'trg_expenses_payer_active'
+                      and not t.tgisinternal and t.tgenabled <> 'D'), false)
+         and coalesce((select not p.prosecdef and coalesce(p.proconfig @> array['search_path=""'], false)
+                              and p.prosrc like '%payer_not_active%' and p.prosrc like '%left_at is not null%'
+                              and not has_function_privilege('anon', p.oid, 'EXECUTE')
+                              and not has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                         from pg_proc p where p.oid = to_regprocedure('private.enforce_expense_payer_active()')), false),
+         'false hasta aplicar la 1200: trigger BEFORE INSERT OR UPDATE OF paid_by en expenses; funcion INVOKER, search_path vacio, sin EXECUTE'
 ) r
 order by n;

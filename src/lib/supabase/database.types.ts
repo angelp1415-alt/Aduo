@@ -10,6 +10,7 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 
 export type GroupKindDb = 'fijo' | 'variable' | 'hijo';
 export type FrequencyDb = 'mensual' | 'anual';
+export type IncomeAdjustmentKindDb = 'sumar' | 'restar' | 'reemplazar';
 
 export type Database = {
   __InternalSupabase: { PostgrestVersion: '12' };
@@ -36,9 +37,14 @@ export type Database = {
           monthly_income: number;
           joined_at: string;
           updated_at: string;
+          /** 0900: false hasta que el miembro completa su perfil; solo puede pasar de false a true. */
+          profile_completed: boolean;
+          /** 1100: NULL = miembro activo; con fecha = salio de la pareja (la fila NO se borra). Los clientes no lo escriben. */
+          left_at: string | null;
         };
         Insert: never;
-        Update: { display_name?: string; monthly_income?: number };
+        // left_at NO es escribible por clientes: solo lo cambian las RPC leave_couple / accept_invitation.
+        Update: { display_name?: string; monthly_income?: number; profile_completed?: boolean };
         Relationships: [
           {
             foreignKeyName: 'couple_members_couple_id_fkey';
@@ -209,6 +215,50 @@ export type Database = {
         };
         Relationships: [];
       };
+      income_adjustments: {
+        // 0700. member_id = couple_members.user_id (FK compuesta con couple_id). RLS: cada miembro escribe solo lo suyo.
+        Row: {
+          id: string;
+          couple_id: string;
+          member_id: string;
+          month: string;
+          kind: IncomeAdjustmentKindDb;
+          amount: number;
+          label: string;
+          note: string | null;
+          created_by: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          couple_id: string;
+          member_id: string;
+          month: string;
+          kind: IncomeAdjustmentKindDb;
+          amount: number;
+          label: string;
+          note?: string | null;
+          created_by?: string;
+        };
+        // GRANT UPDATE (month, kind, amount, label, note): couple_id, member_id y created_by son inmutables.
+        Update: {
+          month?: string;
+          kind?: IncomeAdjustmentKindDb;
+          amount?: number;
+          label?: string;
+          note?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'fk_income_adjustments_member';
+            columns: ['couple_id', 'member_id'];
+            isOneToOne: false;
+            referencedRelation: 'couple_members';
+            referencedColumns: ['couple_id', 'user_id'];
+          },
+        ];
+      };
       invitations: {
         // code_hash NO es legible (GRANT de columnas en 0300).
         Row: {
@@ -236,7 +286,23 @@ export type Database = {
           planned: number;
           spent: number;
           remaining: number;
+          // NULL cuando planned = 0 (sin plan): la app lo muestra como "sin plan", nunca como 0%.
           pct_used: number | null;
+        };
+        Relationships: [];
+      };
+      v_member_monthly_income: {
+        // 0700. replace_amount NULL = sin 'reemplazar' ese mes. effective_income = max(0, (replace ?? base) + added - subtracted).
+        Row: {
+          couple_id: string;
+          month: string;
+          member_id: string;
+          display_name: string;
+          base_income: number;
+          replace_amount: number | null;
+          added: number;
+          subtracted: number;
+          effective_income: number;
         };
         Relationships: [];
       };
@@ -266,6 +332,11 @@ export type Database = {
         Args: { p_code: string };
         // NULL = codigo invalido/usado/expirado (migracion 0600: el fallo se registra, no lanza).
         Returns: string | null;
+      };
+      /** 1100: sin parametros (identidad = auth.uid()). Errores: not_authenticated, not_in_couple. */
+      leave_couple: {
+        Args: Record<string, never>;
+        Returns: undefined;
       };
     };
     Enums: Record<never, never>;

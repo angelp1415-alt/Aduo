@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { PageHeader, PageMain } from '@/components/layout/PageHeader';
 import { todayInRD } from '@/lib/dates';
 import { orderByRecency } from '@/lib/expenses';
+import { completedMembers } from '@/lib/profile';
 import { requireMembership } from '@/lib/session';
 import { NewExpenseForm, type FormCategory, type FormMember } from './NewExpenseForm';
 
@@ -35,7 +36,8 @@ export default async function NewExpensePage() {
     sorted.map((c) => ({ id: c.id, name: c.name, group: groupName.get(c.group_id) ?? '' })),
     recentRes.data.map((r) => r.category_id),
   );
-  const formMembers: FormMember[] = members.map((m) => ({
+  // Quien aun no completa su perfil (nombre provisional "Pareja") no se ofrece como pagador.
+  const formMembers: FormMember[] = completedMembers(members).map((m) => ({
     userId: m.user_id,
     name: m.display_name,
     isMe: m.user_id === user.id,

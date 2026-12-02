@@ -25,7 +25,7 @@ export default async function ExpensesPage({
 }: {
   searchParams: Promise<{ mes?: string; persona?: string; categoria?: string }>;
 }) {
-  const [{ supabase, coupleId, members, user }, params] = await Promise.all([requireMembership(), searchParams]);
+  const [{ supabase, coupleId, members, formerMembers, user }, params] = await Promise.all([requireMembership(), searchParams]);
   const month = parseMonthParam(params.mes);
   const { start, end } = monthRange(month);
 
@@ -52,7 +52,8 @@ export default async function ExpensesPage({
   }));
 
   // Filtros validados contra la pareja: un id ajeno simplemente no filtra nada.
-  const paidBy = members.some((m) => m.user_id === params.persona) ? (params.persona ?? null) : null;
+  // (se aceptan tambien los exmiembros: sus gastos siguen en la pareja y se pueden filtrar).
+  const paidBy = [...members, ...formerMembers].some((m) => m.user_id === params.persona) ? (params.persona ?? null) : null;
   const catParam = uuidParam(params.categoria);
   const categoryId = categoriesRes.data.some((c) => c.id === catParam) ? catParam : null;
 
@@ -64,11 +65,16 @@ export default async function ExpensesPage({
   const listCategories: ListCategory[] = categoriesRes.data
     .map((c) => ({ id: c.id, name: c.name, isActive: c.is_active }))
     .sort((a, b) => a.name.localeCompare(b.name, 'es'));
-  const listMembers: ListMember[] = members.map((m) => ({
-    userId: m.user_id,
-    name: m.display_name,
-    isMe: m.user_id === user.id,
-    monthCents: byPerson[m.user_id] ?? 0,
+  // Activos primero y luego quienes salieron: sus nombres deben seguir resolviendose en los gastos que pagaron.
+  const listMembers: ListMember[] = [
+    ...members.map((m) => ({ row: m, left: false })),
+    ...formerMembers.map((m) => ({ row: m, left: true })),
+  ].map(({ row, left }) => ({
+    userId: row.user_id,
+    name: row.display_name,
+    isMe: row.user_id === user.id,
+    left,
+    monthCents: byPerson[row.user_id] ?? 0,
   }));
 
   return (

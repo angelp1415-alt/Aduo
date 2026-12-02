@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { isValidIsoDate } from './dates';
 import { parseMoney } from './money';
+import { isReservedName } from './profile';
 
 /**
  * Esquemas compartidos cliente/servidor. El servidor SIEMPRE revalida (Server Actions),
@@ -56,13 +57,30 @@ export const signupSchema = z
   })
   .refine((v) => v.password === v.confirm, { path: ['confirm'], error: 'Las contraseñas no coinciden' });
 
-export const displayNameField = trimmed(1, 60, 'Tu nombre');
+/**
+ * Nombre de un miembro. «Pareja» (el nombre provisional de quien se une) no se admite en NINGUN formulario
+ * (crear pareja, perfil obligatorio y edicion en Presupuesto): espejo del guard de BD. auditoria-03 L-1.
+ */
+export const displayNameField = z
+  .string({ error: 'Escribe tu nombre' })
+  .trim()
+  .min(1, { error: 'Escribe tu nombre (es obligatorio)' })
+  .max(60, { error: 'Tu nombre: máximo 60 caracteres' })
+  .refine((v) => !isReservedName(v), { error: 'Escribe tu nombre real: «Pareja» no está permitido' });
 
 export const createCoupleSchema = z.object({
-  coupleName: trimmed(1, 80, 'Nombre de la pareja'),
+  coupleName: z
+    .string({ error: 'Escribe el nombre de la pareja' })
+    .trim()
+    .min(1, { error: 'Escribe el nombre de la pareja (es obligatorio)' })
+    .max(80, { error: 'Nombre de la pareja: máximo 80 caracteres' }),
   displayName: displayNameField,
   income: moneyField({ positive: false, emptyAsZero: true }),
 });
+
+/** Alfabeto y longitud EXACTOS de create_invitation (migracion 0400): 32 simbolos, sin 0/O/1/I. */
+export const INVITATION_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const INVITATION_CODE_LENGTH = 10;
 
 /** Codigo de invitacion: 10 simbolos del alfabeto de create_invitation (se aceptan guiones/espacios). */
 export const invitationCodeField = z
@@ -71,14 +89,23 @@ export const invitationCodeField = z
   .pipe(
     z
       .string()
-      .length(10, { error: 'El código tiene 10 caracteres' })
-      .regex(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]+$/, { error: 'El código tiene caracteres no válidos' }),
+      .length(INVITATION_CODE_LENGTH, { error: 'El código tiene 10 caracteres' })
+      .regex(new RegExp(`^[${INVITATION_ALPHABET}]+$`), { error: 'El código tiene caracteres no válidos' }),
   );
 
+/** Unirse: solo el código. Nombre e ingreso se piden después en /onboarding/perfil (paso obligatorio). */
 export const joinCoupleSchema = z.object({
   code: invitationCodeField,
+});
+
+/**
+ * Perfil obligatorio de quien se une. Sin valores por defecto: el ingreso NO puede quedar vacío
+ * (0 sí es válido, con confirmación en el cliente). El nombre no puede ser «Pareja» (espejo del trigger 0900).
+ * user_id/couple_id NO están aquí: salen de la sesión.
+ */
+export const profileSchema = z.object({
   displayName: displayNameField,
-  income: moneyField({ positive: false, emptyAsZero: true }),
+  income: moneyField({ positive: false }),
 });
 
 export const uuidField = z.uuid({ error: 'Identificador no válido' });
@@ -92,12 +119,51 @@ export const updateIncomeSchema = z.object({
 
 export const categorySchema = z.object({
   name: trimmed(1, 60, 'El nombre'),
-  planned: moneyField({ positive: true }),
+  // 0 es valido: la plantilla nace en cero y la persona la completa. Vacio = 0.
+  planned: moneyField({ positive: false, emptyAsZero: true }),
   frequency: frequencyField,
 });
 
 export const updateCategorySchema = categorySchema.extend({ id: uuidField });
 export const createCategorySchema = categorySchema.extend({ groupId: uuidField });
+
+/* ------------------------------------------------------------------ Ajustes de ingreso */
+
+export const INCOME_ADJUSTMENT_KINDS = ['sumar', 'restar', 'reemplazar'] as const;
+export type IncomeAdjustmentKind = (typeof INCOME_ADJUSTMENT_KINDS)[number];
+
+export const INCOME_LABEL_MAX = 80;
+export const INCOME_NOTE_MAX = 500;
+
+/** Mes = primer dia (YYYY-MM-01), igual que ck_income_adjustments_month_first. */
+export const monthFirstField = z
+  .string({ error: 'Elige el mes' })
+  .refine(isValidIsoDate, { error: 'El mes no es válido' })
+  .refine((v) => v.endsWith('-01'), { error: 'El mes debe ser el primer día del mes' })
+  .refine((v) => v >= '2000-01-01' && v <= '2100-12-01', { error: 'El mes está fuera de rango' });
+
+/**
+ * Ajuste de ingreso de UN mes. member_id NO esta aqui: sale de la sesion en el servidor.
+ * amount >= 0 (el signo lo da 'kind'), maximo 2 decimales (moneyField/parseMoney).
+ */
+export const incomeAdjustmentSchema = z.object({
+  month: monthFirstField,
+  kind: z.enum(INCOME_ADJUSTMENT_KINDS, { error: 'Elige sumar, restar o reemplazar' }),
+  amount: moneyField({ positive: false }),
+  label: z
+    .string({ error: 'Escribe un nombre para el ajuste' })
+    .trim()
+    .min(1, { error: 'Escribe un nombre para el ajuste' })
+    .max(INCOME_LABEL_MAX, { error: `El nombre: máximo ${INCOME_LABEL_MAX} caracteres` }),
+  note: z
+    .string()
+    .trim()
+    .max(INCOME_NOTE_MAX, { error: `La nota: máximo ${INCOME_NOTE_MAX} caracteres` })
+    .optional()
+    .transform((v) => (v ? v : null)),
+});
+
+export const updateIncomeAdjustmentSchema = incomeAdjustmentSchema.extend({ id: uuidField });
 
 /** Errores por campo listos para pintar en el formulario. */
 export type FieldErrors<K extends string = string> = Partial<Record<K, string>>;

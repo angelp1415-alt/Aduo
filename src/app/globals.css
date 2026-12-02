@@ -206,6 +206,9 @@
   .badge-over {
     @apply bg-danger-soft text-danger;
   }
+  .badge-muted {
+    @apply bg-surface-2 text-muted;
+  }
   .bar {
     @apply relative mt-2 h-2.5 overflow-hidden rounded-full bg-surface-2;
   }
@@ -290,6 +293,11 @@
   }
   .sheet[open] {
     animation: sheet-in 0.2s ease-out both;
+  }
+
+  /* Avisos de tiempo real (RealtimeProvider). Con reduced-motion la regla global anula la animacion. */
+  .rt-toast {
+    animation: sheet-in 0.18s ease-out both;
   }
 
   .skeleton {
@@ -380,8 +388,27 @@
   height: 24px;
 }
 
-/* ---------- Tom Select sobre tokens ---------- */
-.ts-wrapper .ts-control {
+/* ---------- Tom Select sobre tokens ----------
+   Los selectores llevan el prefijo `body` a proposito: tom-select.css se importa DESPUES de este archivo y trae
+   fondos blancos (#fff) con la misma especificidad (p. ej. `.full .ts-control`, `.ts-dropdown`). Sin el prefijo
+   ganaba el blanco y, en modo oscuro, el texto claro quedaba ilegible sobre blanco. Todo sale de los tokens, asi
+   funciona igual en claro y en oscuro. */
+
+/* El wrapper hereda la clase `input` del <select> original: se anula para que solo dibuje el .ts-control
+   (si no, se ve una caja dentro de otra caja). */
+body .ts-wrapper.input,
+body .ts-wrapper.single {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+body .ts-wrapper .ts-control,
+body .ts-wrapper.full .ts-control,
+body .ts-wrapper.single .ts-control,
+body .ts-wrapper.single.input-active .ts-control,
+body .ts-wrapper.dropdown-active .ts-control {
   min-height: 52px;
   border: 2px solid rgb(var(--border-strong));
   border-radius: var(--r-sm);
@@ -391,17 +418,30 @@
   font-weight: 600;
   padding: 12px 14px;
   box-shadow: none;
+  align-items: center;
 }
-.ts-wrapper.focus .ts-control {
+body .ts-wrapper .ts-control > .item,
+body .ts-wrapper .ts-control > div {
+  color: rgb(var(--text));
+}
+body .ts-wrapper.focus .ts-control {
   outline: 2px solid rgb(var(--focus));
   outline-offset: 2px;
   box-shadow: none;
 }
-.ts-wrapper .ts-control input {
+body .ts-wrapper .ts-control input {
   color: rgb(var(--text));
   font-size: 1rem;
 }
-.ts-dropdown {
+body .ts-wrapper .ts-control input::placeholder {
+  color: rgb(var(--text-muted));
+  opacity: 1;
+}
+body .ts-wrapper[aria-invalid='true'] .ts-control,
+body .ts-wrapper.input[aria-invalid='true'] .ts-control {
+  border-color: rgb(var(--danger));
+}
+body .ts-dropdown {
   background: rgb(var(--surface));
   color: rgb(var(--text));
   border: 1px solid rgb(var(--border));
@@ -409,17 +449,25 @@
   box-shadow: var(--shadow-2);
   z-index: 45;
 }
-.ts-dropdown .option {
+body .ts-dropdown .option,
+body .ts-dropdown [data-selectable].option {
   min-height: 44px;
   display: flex;
   align-items: center;
   padding: 8px 14px;
+  color: rgb(var(--text));
 }
-.ts-dropdown .active {
+body .ts-dropdown .active,
+body .ts-dropdown .active.create {
   background: rgb(var(--accent-soft));
   color: rgb(var(--text));
 }
-.ts-dropdown .optgroup-header {
+body .ts-dropdown .no-results,
+body .ts-dropdown .create {
+  color: rgb(var(--text-muted));
+  padding: 8px 14px;
+}
+body .ts-dropdown .optgroup-header {
   background: rgb(var(--surface-2));
   color: rgb(var(--text-muted));
   font-weight: 700;

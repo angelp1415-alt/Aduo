@@ -3,6 +3,7 @@ import {
   expenseToastMessage,
   filterExpenses,
   groupByDay,
+  isAllowedPayer,
   orderByRecency,
   sumByKey,
   sumCents,
@@ -124,5 +125,32 @@ describe('expenseSchema', () => {
   it('update exige id uuid', () => {
     expect(updateExpenseSchema(today).safeParse({ ...base, id: UUID_A }).success).toBe(true);
     expect(updateExpenseSchema(today).safeParse({ ...base, id: 'nope' }).success).toBe(false);
+  });
+});
+
+describe('expenseToastMessage sin plan', () => {
+  it('categoria con plan 0: aviso "sin plan", sin porcentaje ni NaN', () => {
+    const r = expenseToastMessage('Luz', 150_000, 0);
+    expect(r.status).toBe('noplan');
+    expect(r.text).toBe('Gasto guardado · Luz (sin plan todavía)');
+    expect(r.text).not.toMatch(/NaN|Infinity|%/);
+  });
+});
+
+describe('isAllowedPayer (1100): pagador de un gasto', () => {
+  const active = ['a', 'b'];
+  it('al crear solo se permiten miembros activos', () => {
+    expect(isAllowedPayer('a', active)).toBe(true);
+    expect(isAllowedPayer('gone', active)).toBe(false);
+    expect(isAllowedPayer('stranger', active)).toBe(false);
+  });
+  it('al editar se conserva un pagador que ya salio, pero no se elige uno nuevo que haya salido', () => {
+    expect(isAllowedPayer('gone', active, 'gone')).toBe(true);
+    expect(isAllowedPayer('gone2', active, 'gone')).toBe(false);
+    expect(isAllowedPayer('b', active, 'gone')).toBe(true);
+  });
+  it('un gasto sin pagador previo no abre la puerta a ajenos', () => {
+    expect(isAllowedPayer('stranger', active, null)).toBe(false);
+    expect(isAllowedPayer('stranger', active, undefined)).toBe(false);
   });
 });

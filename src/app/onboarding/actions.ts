@@ -4,11 +4,12 @@ import { redirect } from 'next/navigation';
 import type { ActionState } from '@/lib/action-state';
 import { rpcErrorMessage } from '@/lib/errors';
 import { fromCents } from '@/lib/money';
+import { PROFILE_PATH } from '@/lib/profile';
 import { getUser } from '@/lib/session';
 import { createCoupleSchema, fieldErrors, formToObject, joinCoupleSchema } from '@/lib/validation';
 
 type CreateField = 'coupleName' | 'displayName' | 'income';
-type JoinField = 'code' | 'displayName' | 'income';
+type JoinField = 'code';
 
 export async function createCoupleAction(
   _prev: ActionState<CreateField>,
@@ -36,7 +37,7 @@ export async function createCoupleAction(
 
 export async function joinCoupleAction(_prev: ActionState<JoinField>, form: FormData): Promise<ActionState<JoinField>> {
   const raw = formToObject(form);
-  const values = { code: raw.code ?? '', displayName: raw.displayName ?? '', income: raw.income ?? '' };
+  const values = { code: raw.code ?? '' };
   const parsed = joinCoupleSchema.safeParse(raw);
   if (!parsed.success) return { fieldErrors: fieldErrors<JoinField>(parsed.error), values };
 
@@ -52,16 +53,7 @@ export async function joinCoupleAction(_prev: ActionState<JoinField>, form: Form
   // fallido queda registrado para el limite anti fuerza bruta) en vez de lanzar.
   if (!coupleId) return { error: rpcErrorMessage({ message: 'invalid_or_expired_invitation' }), values };
 
-  // accept_invitation crea la fila con display_name 'Pareja' e ingreso 0: se completa aqui.
-  // RLS couple_members_update solo permite editar la fila propia.
-  const { error: updateError } = await supabase
-    .from('couple_members')
-    .update({ display_name: parsed.data.displayName, monthly_income: fromCents(parsed.data.income) })
-    .eq('couple_id', coupleId)
-    .eq('user_id', user.id);
-  if (updateError) {
-    // Ya es miembro: no bloquear; puede corregir sus datos en Presupuesto > Ingresos.
-    redirect('/presupuesto?aviso=perfil');
-  }
-  redirect('/');
+  // Desde 0900 accept_invitation crea la fila con profile_completed = false: nombre e ingreso son
+  // un paso obligatorio aparte (/onboarding/perfil), y el gate del layout (app) lo exige.
+  redirect(PROFILE_PATH);
 }

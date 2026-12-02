@@ -1,4 +1,4 @@
-import { BadgeCheck, CircleCheck, OctagonAlert, TriangleAlert } from 'lucide-react';
+import { BadgeCheck, CircleCheck, CircleDashed, OctagonAlert, TriangleAlert } from 'lucide-react';
 import type { DisplayStatus } from '@/lib/budget';
 
 const MAP = {
@@ -7,6 +7,8 @@ const MAP = {
   paid: { Icon: BadgeCheck, label: 'Pagado', cls: 'badge-ok' },
   warn: { Icon: TriangleAlert, label: 'Cerca del límite', cls: 'badge-warn' },
   over: { Icon: OctagonAlert, label: 'Excedido', cls: 'badge-over' },
+  // Plan en 0: falta definir el monto (no es un exceso ni un 0%).
+  noplan: { Icon: CircleDashed, label: 'Sin plan', cls: 'badge-muted' },
 } as const;
 
 /** Estado = icono + texto + color (nunca solo color). */

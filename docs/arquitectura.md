@@ -24,15 +24,18 @@ src/
     layout.tsx                  # <html lang="es-DO">, Nunito, metadata PWA/iOS, theme-color, ThemeScript, registro SW
     globals.css                 # tokens light/dark (tripletes RGB) + clases de componentes + tema SweetAlert2/Tom Select
     (auth)/                     # login, registro (públicas) + actions.ts (login/signup/logout)
-    auth/callback/route.ts      # confirmación de correo (PKCE ?code= y ?token_hash=)
-    onboarding/                 # crear pareja (create_couple) o unirse (accept_invitation)
+    (auth)/unirse/              # invitación por enlace: [codigo]/route.ts (GET, guarda cookie y redirige) + page.tsx (registro/login o confirmación) + actions.ts (Sí, unirme / No, ahora no)
+    auth/callback/route.ts      # confirmación de correo (PKCE ?code= y ?token_hash=&type=signup; otros tipos rechazados: auditoria-04 M-1)
+    onboarding/                 # crear pareja (create_couple) o unirse (accept_invitation); enlace/route.ts = unión (exige cookies de invitación e intención)
     (app)/                      # TODO lo autenticado y con pareja; layout = requireMembership() + AppShell
       page.tsx                  # Dashboard: heroe de sobrante proyectado, alertas, tarjetas por grupo, tip (+ AlertList.tsx)
       gastos/                   # page (listado mensual + filtros), ExpenseList/EditExpenseSheet, actions.ts (crear/editar/borrar)
       gastos/nuevo/             # Agregar gasto: page + NewExpenseForm (teclado propio, chips, toast Deshacer)
       metas/page.tsx            # Metas              (PLACEHOLDER)
-      presupuesto/              # Presupuesto completo (page server + BudgetView/Sheets cliente + actions)
+      presupuesto/              # Presupuesto completo (page server + BudgetView/Sheets cliente + actions);
+                                # IncomeSection (Ingresos del mes), IncomeSheet (ingreso base), AdjustmentSheet (ajustes)
       pareja/invitar/           # genera y muestra el código UNA vez (create_invitation)
+      ajustes/                  # Ajustes (1100): "Tu pareja" + "Zona de cuidado" (Salir de la pareja): page, LeaveCoupleButton, actions.ts
     instalar/                   # guía PWA iOS/Android + selector de tema (pública, con AppShell)
   components/
     layout/  AppShell, BottomNav (4 destinos + FAB), PageHeader/PageMain, LogoutButton
@@ -42,10 +45,13 @@ src/
     pwa/     ServiceWorkerRegister
   lib/
     budget.ts      # lógica pura de totales/prorrateo/estado (testeada)  ← reutilizar en el dashboard
+    income.ts      # ingreso efectivo por persona y mes, meses a congelar, copiar ajustes, historial (testeada)
     money.ts       # centavos enteros, parseMoney, formatMoney "RD$ 73,000", aria-labels
     validation.ts  # esquemas zod compartidos cliente/servidor
     errors.ts      # mensajes en español para errores RPC/Auth/SQLSTATE (nunca mostrar el error crudo)
-    session.ts     # getUser / getMembership / requireMembership (cacheados por request)
+    session.ts     # getUser / getMembership / requireMembership (cacheados por request); members = ACTIVOS, formerMembers = quienes salieron
+    leave-couple.ts  # lógica pura de salir de la pareja: decisión del resultado de la RPC, destino y aviso, texto de confirmación (testeada)
+    income-freeze.ts # congelar meses pasados antes de cambiar el ingreso base (Presupuesto y perfil de reingreso)
     dialogs.ts     # appConfirm / appAlert / appToast (SweetAlert2; nunca alert/confirm nativos)
     icons.ts       # iconos Lucide por grupo/categoría (docs/diseno/03-iconos.md)
     routes.ts      # rutas públicas + safeNextPath (anti open-redirect)
@@ -65,7 +71,25 @@ public/  manifest.webmanifest, icons/, sw.js, offline.html
 - **Formularios**: `useActionState` + `ActionState<K>` (`lib/action-state.ts`), `<Field>` (label visible, `aria-invalid`, `aria-describedby`), `<SubmitButton>` (deshabilitado + "Guardando..."). `noValidate` + validación zod en cliente opcional y SIEMPRE en servidor.
 - **UI**: solo `lucide-react` (sin emojis), `aria-hidden` en iconos decorativos, botones solo-icono con `aria-label`. Diálogos con `lib/dialogs` (si hay un `<Sheet>` abierto, SweetAlert2 se monta dentro del `<dialog>` para quedar encima). Selects con `<Select>` (Tom Select). Zonas táctiles ≥44px (`icon-btn`, `btn-sm`, `min-h-tap`).
 - **Estilos**: utilidades Tailwind sobre tokens (`bg-surface`, `text-muted`, `text-accent`, `bg-ok-soft`…) y clases de `globals.css` (`card`, `btn btn-primary|secondary|ghost`, `input`, `label`, `seg`, `badge-*`, `bar`, `icon-box`, `sticky-cta`). No hardcodear colores hex.
-- **Seguridad**: solo anon key en cliente; identidad por `auth.uid()` en BD; nunca confiar en `couple_id`/`user_id` del cliente; `safeNextPath` para `?next=`; el código de invitación no se loguea ni se pone en URL.
+- **Seguridad**: solo anon key en cliente; identidad por `auth.uid()` en BD; nunca confiar en `couple_id`/`user_id` del cliente; `safeNextPath` para `?next=`; el código de invitación no se loguea ni se pone en URL (el enlace `/unirse/<codigo>` lo guarda en cookie y redirige a `/unirse`).
+
+## Todo en cero e ingresos por mes (migración 0700)
+
+- **Cero por defecto**: la plantilla (3 grupos, 14 categorías) nace con TODOS los montos en 0; `create_couple` ya no inventa nombres (`invalid_name`). Onboarding: nombre de la pareja y nombre propio vacíos y obligatorios; ingreso vacío = 0. La app no trae cifras de ejemplo (los tests usan fixtures explícitos). Nombre del grupo hijo: `Hijo(a)`.
+- **Monto 0 válido** en categorías (`categorySchema`: vacío = 0). En gastos sigue siendo > 0. Negativos y más de 2 decimales se rechazan.
+- **Sin plan**: `pct_used` NULL / plan 0 => `usagePct` devuelve `null` y el estado es `'noplan'` ("Sin plan"). `ProgressBar` no se dibuja sin plan; un gasto sin plan se rotula "Gasto sin plan" (no 0%, no "Excedido"), sin división por cero ni NaN. Los gastos sin plan no generan alertas de exceso.
+- **Estados vacíos guiados** (Dashboard): ingresos en 0 => "Empieza agregando tus ingresos" (enlace a Presupuesto > Ingresos); luego plan en 0 => "Define tu presupuesto"; luego sin gastos => "Agregar el primer gasto". Presupuesto: tarjeta "Define tu presupuesto" mientras el plan total es 0.
+- **Ingreso efectivo** = `max(0, (reemplazar ?? base) + sumar − restar)` por persona y mes. Dashboard y Presupuesto lo leen de `v_member_monthly_income` (`incomesForMonth` en `lib/income.ts`); si la vista no trae fila para ese mes (mes sin gastos ni ajustes que no es el actual) se usa el base vigente. Ya no se usa `couple_members.monthly_income` directamente para los totales.
+- **Ajustes** (`income_adjustments`): sección "Ingresos de <mes>" en `/presupuesto` (no hay ruta nueva; la barra inferior no cambia). Cada quien crea/edita/borra solo los suyos (el `member_id` sale de la sesión, filtro `couple_id` + `member_id` además de RLS); lo de la pareja es solo lectura. "Copiar ajustes del mes anterior" omite repetidos y un segundo "reemplazar". Meses pasados (antes del mes actual en hora de RD) se pueden editar con aviso SweetAlert2. Un solo "reemplazar" por persona y mes: el choque con el índice único (23505) muestra un mensaje claro.
+- **Cambiar el ingreso base propio** (`updateMyIncomeAction`): por cada mes pasado de la vista, de esa persona y sin "reemplazar", se inserta primero un ajuste "reemplazar" = base anterior con nombre "Ingreso base anterior" y solo después se actualiza el base (así los meses pasados no cambian). La hoja muestra antes un aviso SweetAlert2. Si la inserción falla NO se actualiza el base.
+
+## Perfil obligatorio de quien se une (migración 0900, `profile_completed`)
+
+- **Flujo**: el creador pone su nombre e ingreso en `create_couple` (perfil completo). Quien entra con un código (`accept_invitation`) queda con `profile_completed = false` y la acción redirige a `/onboarding/perfil`. El formulario de "Tengo un código" ya solo pide el código.
+- **Ruta**: `src/app/onboarding/perfil/` (fuera de `(app)`: sin bucles y sin `RealtimeProvider`). Nombre obligatorio (no «Pareja», sin importar mayúsculas/espacios; `isReservedName`) e ingreso obligatorio sin valor por defecto; 0 pide confirmación SweetAlert2 en cliente. `completeProfileAction` valida con `profileSchema` (zod, cliente y servidor) y hace UNA actualización `display_name + monthly_income + profile_completed = true` filtrando por el `user_id` de la sesión (nunca del formulario). Errores `invalid_name` / `invalid_profile_transition` se mapean en `lib/errors.ts`.
+- **Gate**: `src/app/(app)/layout.tsx` usa `profileRedirect(profileCompleted, 'app')` (`lib/profile.ts`): pendiente -> `/onboarding/perfil`; la página de perfil usa `'profile'`: completo -> `/`. `requireMembership()` devuelve `profileCompleted`. `proxy.ts` no cambia (la ruta es privada, solo exige sesión). El cierre de sesión está en la página de perfil.
+- **Totales**: Dashboard, Presupuesto y el pagador de "Nuevo gasto" usan `completedMembers()`: el miembro pendiente (nombre provisional «Pareja», ingreso 0) no suma ni se muestra. Rótulo "Total de los dos" solo con ambos completos (`incomeHeading`). Estado de la pareja (`partnerState`): "Aún no se ha unido" / "Se unió, falta su ingreso" / "Pareja completa" en `/pareja/invitar`; tarjeta guía en el Dashboard.
+- **Tiempo real**: los avisos `member_joined` y `member_profile_completed` ya existían (`lib/realtime/events.ts`) y no se duplicaron; el refresco hace que el Dashboard del creador cambie de "Esperando..." a "Total de los dos".
 
 ## Cómo agregar una pantalla
 
@@ -83,15 +107,154 @@ public/  manifest.webmanifest, icons/, sw.js, offline.html
 - `public/sw.js` (registrado solo en producción): precache de `offline.html`, manifest e iconos; cache-first SOLO para estáticos inmutables del mismo origen (`/_next/static`, `/icons`, fuentes). Las navegaciones van siempre a la red (fallback `offline.html`) y **nunca se cachea HTML, RSC ni llamadas a Supabase** (datos autenticados). Al cambiar la política, subir `VERSION`.
 - La cola offline de gastos (diseño, pantalla 3) NO está implementada.
 
+## Tiempo real (cliente, migración 0900)
+
+Contrato de BD (topics, payloads, política): `supabase/README.md`, sección "Tiempo real entre parejas". Aquí, el lado cliente.
+
+- **Dónde**: `src/components/realtime/RealtimeProvider.tsx`, montado en `src/app/(app)/layout.tsx`. `coupleId` y `userId` salen de `requireMembership()` (sesión validada en servidor con `getUser`), nunca de la URL ni de `localStorage`. Fuera de `(app)` (login, onboarding) no hay canal.
+- **Lógica pura** (testeada con vitest, sin WebSocket): `src/lib/realtime/events.ts` (validación zod, descarte, textos) y `src/lib/realtime/schedule.ts` (debounce, backoff).
+- **Canal**: `await supabase.realtime.setAuth()` y `supabase.channel('couple:<id>', { config: { private: true } })` con un `.on('broadcast', { event })` por cada evento: `expense`, `income_adjustment`, `member_joined`, `member_profile_completed`. Un solo canal por pestaña (el cliente de navegador es singleton).
+- **Validación**: cada payload pasa por zod (uuid, `op` permitido por evento, `kind` de ingreso, `amount` numérico). Se ignora en silencio: evento desconocido, forma inválida, `couple_id` distinto al de la sesión y eventos propios (`actor_id` = yo; en `member_*`, `user_id` = yo). Las claves extra se descartan.
+- **Qué se refresca**: el payload NO se usa para totales. Un evento válido dispara `router.refresh()` con debounce de 400 ms (una ráfaga = un refresco); el servidor vuelve a consultar con RLS. Además muestra un aviso breve.
+- **Avisos**: región `role="status"` + `aria-live="polite"` (no roba foco), máximo 3, 4,5 s, botón "Cerrar aviso", iconos Lucide, animación anulada por `prefers-reduced-motion`. Textos de usuario (`actor_name`, `category`, `label`) se pintan como texto de React (escapado), recortados a 40 caracteres; nunca HTML ni SweetAlert2.
+- **Respaldo y reconexión**:
+  - `CHANNEL_ERROR` / `TIMED_OUT`: se quita el canal y se rehace (con `setAuth` de nuevo) con backoff exponencial 1 s → 30 s con jitter, máximo 8 intentos seguidos. Al volver a `SUBSCRIBED` tras un corte se refresca una vez (pudo perderse algún evento).
+  - `visibilitychange` (visible), `online` y `pageshow` (PWA reabierta desde bfcache): refresco + si el canal no está `joined` (o la app estuvo oculta ≥ 20 s, caso iPhone que suspende el WebSocket, o volvió la red) se rehace el canal con los intentos reiniciados.
+  - La renovación del JWT la propaga supabase-js sola (`_handleTokenChanged` → `realtime.setAuth`).
+  - Desmontar: se cancelan timers y listeners y se hace `removeChannel`. Antes de crear el canal se quita cualquier canal vivo con el mismo topic (`supabase.channel()` reutiliza por topic), así StrictMode no duplica suscripciones.
+- **CSP**: `connect-src` incluye el origen https y `wss://<host>` de `NEXT_PUBLIC_SUPABASE_URL` (`next.config.ts`, sin comodines; en dev además `ws:` para HMR). La variable debe existir al hacer `next build`, o el WebSocket quedará bloqueado en producción. `public/sw.js` no toca el WebSocket (los WebSocket no pasan por `fetch` del SW y además ignora otros orígenes).
+- **Límites**: Broadcast no garantiza entrega ni orden; si el canal cae, los eventos de ese hueco se pierden (lo cubre el refresco al reconectar/volver). Con la app en segundo plano en iOS no llega nada hasta reabrir. No hay notificaciones push.
+
+### Pasos manuales en Supabase (Dashboard)
+
+1. **Realtime → Settings**: desactivar **"Allow public access"** (solo canales privados; sin esto un canal público con el mismo nombre no pasa por la política).
+2. **API → Exposed schemas**: NO exponer el schema `realtime` (solo `public`).
+3. Confirmar que existe la política `rt_couple_broadcast_select` en `realtime.messages` y que `expenses`, `income_adjustments` y `couple_members` NO están en la publication `supabase_realtime` (`supabase/verify.sql`).
+
+### Comprobación manual con dos sesiones (pendiente: no probado contra Supabase real)
+
+Dos navegadores distintos (o uno normal y uno privado), A y B en la misma pareja, ambos en el Dashboard:
+
+1. A agrega un gasto → B ve "A agregó <categoría> RD$ X" y el total cambia sin recargar; A no ve aviso propio.
+2. A edita y borra ese gasto → B ve "editó un gasto" / "borró un gasto" y los totales se ajustan.
+3. A registra ajuste sumar / restar / reemplazar → B ve los tres textos y su Presupuesto/Dashboard se actualiza.
+4. Un tercer usuario acepta una invitación de una pareja con un solo miembro → el miembro existente ve "Pareja se unió a la pareja"; al completar perfil, "<nombre> completó su perfil".
+5. DevTools → Network → WS de B: el `phx_join` a `realtime:couple:<id>` responde `ok`; cambiar a mano el topic a otra pareja debe ser rechazado (política).
+6. B sin red 1 min (DevTools offline) mientras A agrega gastos → al volver la red B refresca y muestra los datos correctos.
+7. iPhone (PWA instalada) en segundo plano > 20 s, A agrega un gasto, reabrir → se ve el dato nuevo sin recargar.
+8. Navegar entre pestañas de la app varias veces → en WS solo un `phx_join` vivo por pestaña (sin duplicados).
+9. Consola sin errores de CSP (`connect-src`) en el build de producción.
+10. **Enlace y confirmación** (sesión previa + enlace malicioso): B con sesión y sin pareja abre `/unirse/<CODIGO de A>` -> ve "Te invitaron a unirte a una pareja" y **NO queda unido** hasta pulsar "Sí, unirme" (comprobar en BD que no hay fila nueva en `couple_members`).
+11. "Sí, unirme" -> B queda unido y va a `/onboarding/perfil`; las cookies `pareja_invite` y `pareja_invite_intent` desaparecen (DevTools > Application > Cookies).
+12. "No, ahora no" -> va a `/onboarding`, sin unir y sin cookie `pareja_invite`; reabrir `/unirse` muestra "No encontramos tu invitación".
+13. Registro desde `/unirse/<CODIGO>` en un navegador limpio (confirmación de correo desactivada) -> se une solo y llega a `/onboarding/perfil`. Igual con "Ya tengo cuenta" (login desde `/unirse`).
+14. Confirmación de correo activa: registrarse desde `/unirse`, confirmar en el mismo navegador < 15 min -> se une solo; confirmar en otro navegador o tras 15 min -> ve la pantalla de confirmación (o "Tengo un código").
+15. Usuario con sesión Y pareja abre un enlace -> "Ya perteneces a una pareja." y la cookie `pareja_invite` desaparece.
+16. `curl -I <origen>/unirse/<CODIGO>` en producción -> `Referrer-Policy: no-referrer` y `Cache-Control: no-store`.
+
 ## Estado del paso 4 (hawkeye)
 
 Hecho: Dashboard, Agregar gasto, listado `/gastos` (filtros persona/categoria, editar, borrar), toast "Deshacer".
 `/gastos` no esta en la barra inferior (ya tiene 4 destinos + FAB): se llega desde la tarjeta "Gastos del mes" del Dashboard.
 
 ## Pendiente para Fury (decisiones/arquitectura)
+- **Invitación por enlace (intención)**: (a) la regla `Referrer-Policy: no-referrer` solo cubre `/unirse/:codigo`; `/onboarding/enlace` también fija `no-referrer` en el handler y la regla global lo pisa (sin fuga: solo redirige a rutas internas); decidir si se añade la misma regla. (b) `/unirse?aviso=en-pareja` muestra "Ya perteneces a una pareja." a quien abra esa URL a mano (texto inocuo, no revela datos). (c) La intención no está atada a un usuario ni a un código concretos (cookie de 15 min); es suficiente porque solo la crean acciones del propio usuario, pero una cookie firmada con el id de usuario sería más estricta. (d) No se probó contra Supabase real.
+
+- **Atomicidad al cambiar el ingreso base**: congelar meses pasados (insert de "reemplazar") y actualizar `couple_members.monthly_income` son dos llamadas separadas. Si falla la segunda quedan reemplazos con el valor anterior (inofensivos) y se reintenta; dos cambios concurrentes podrían congelar con un base intermedio. Propuesta: RPC `SECURITY DEFINER` en una migración nueva que haga ambos pasos en una transacción. No implementado.
+- **Miembro nuevo hereda su base en meses anteriores a su ingreso** (REVISION E4): al unirse con `accept_invitation` y fijar su ingreso, los meses pasados de la pareja lo suman. Decidir si hace falta filtrar por `joined_at` o congelar al unirse.
+- **Plan no histórico**: cambiar el monto de una categoría cambia también los meses pasados (igual que el ingreso base antes de este cambio); el cierre real es `monthly_snapshots`.
 
 - **Regla 100%**: el Dashboard y el toast usan "exactamente 100% = Pagado/Aportado", pero `usageStatus()` (Presupuesto) y `docs/diseno/01-pantallas.md` dicen `>=100%` = excedido. Unificar (y actualizar el diseno) o dejar solo el Dashboard.
 - **Agregados en cliente**: Dashboard/Presupuesto suman `expenses` del mes en la app; PostgREST limita a 1000 filas por consulta. Pasado ese volumen habria que agregar en BD (vista por categoria en una migracion nueva).
 - **Fecha "Otra"**: `<input type="date">` nativo; el diseno pide Flatpickr (dependencia nueva, requiere aprobacion).
 - **Toast Deshacer**: 5 s (diseno), se pausa con foco/puntero; quien use solo teclado puede perder la ventana, pero siempre puede borrar desde `/gastos`.
 - "Mover al ahorro" (heroe), alertas push, Metas y cola offline de gastos: fuera de alcance de este paso.
+
+## Invitación por enlace
+
+Lógica pura y testeada: `src/lib/invite-link.ts`. No cambia el esquema: el código sigue siendo de un solo uso y 48 h; el enlace solo lo transporta.
+
+1. **Generar** (`/pareja/invitar`): `createInvitationAction` crea el código (`create_invitation`) y arma `${siteOrigin()}/unirse/<CODIGO>` en el servidor
+   (NEXT_PUBLIC_SITE_URL; nunca cabeceras Host/Origin; sin origen confiable no hay enlace). Se muestra una sola vez, con "Copiar enlace" y "Compartir"
+   (`navigator.share` con respaldo a copiar). No se guarda en localStorage.
+2. **Abrir** `GET /unirse/[codigo]` (route handler público): valida con zod el formato exacto (10 símbolos del alfabeto de `create_invitation`; sin guiones,
+   espacios ni otros caracteres), guarda el código en la cookie `pareja_invite` (httpOnly, SameSite=Lax, Secure en producción, path=/, 1 h) y redirige a `/unirse`
+   sin código en la URL. Formato inválido: borra la cookie y redirige igual (sin eco). No consume la invitación (una vista previa de mensajería no la gasta).
+3. **`/unirse`** (pública): decide con `inviteFlowDecision` (tabla abajo). Sin sesión + cookie: pestañas "Crear cuenta" (`SignupForm embedded`) y "Ya tengo cuenta"
+   (`LoginForm embedded`, `next=/onboarding`); ambos mandan el campo oculto `fromInvite=1`. Sin cookie: "No encontramos tu invitación". Con sesión sin pareja: **pantalla de
+   confirmación** (`JoinConfirm`). El código no está en el HTML ni en JS: solo en la cookie, y no se muestra ningún dato de la pareja que invita ni si el código existe.
+4. **El enlace por sí solo NO une (intención explícita)**. La unión exige la cookie de intención `pareja_invite_intent` (httpOnly, SameSite=Lax, Secure en producción, path=/,
+   15 min, valor = id del usuario que expresó la intención; solo vale para esa cuenta: auditoria-04 L-1), que solo se establece en dos sitios, siempre tras una acción del usuario:
+   - `signupAction` / `loginAction` con éxito, **si** el formulario trae `fromInvite=1` **y** existe `pareja_invite` (`markJoinIntent`, `src/app/(auth)/actions.ts`).
+   - `confirmJoinAction` ("Sí, unirme", `src/app/(auth)/unirse/actions.ts`): Server Action (POST) con la protección CSRF de Next (compara `Origin` con `Host`); exige sesión y cookie de invitación.
+   `GET /onboarding/enlace` es el único consumidor: llama a `accept_invitation` solo con sesión + sin pareja + **ambas** cookies, y **borra las dos** al intentar la unión
+   (éxito o fallo). Una intención sin invitación no hace nada. `GET /unirse/<codigo>` borra siempre la intención al guardar (o rechazar) un código: un enlace ajeno no puede
+   reutilizar una intención vigente. Redirecciones: éxito -> `/onboarding/perfil`; NULL -> `/onboarding?enlace=invalido`; `too_many_attempts` -> `?enlace=espera`;
+   `already_in_couple` -> `/`. Es un route handler (no la página) porque un Server Component no puede borrar cookies. Un formato inválido en la cookie no llama a la RPC.
+   Amenaza cerrada: quien ya tiene sesión sin pareja y abre un enlace malicioso `/unirse/<CODIGO>` ya no queda unido a la pareja de otra persona: ve la confirmación y debe pulsar "Sí, unirme".
+5. **Confirmación de correo activa** (Supabase la exige): `signupAction` fija la intención al enviar el formulario (sin sesión aún). Si la persona confirma **en el mismo navegador dentro de
+   15 min**, el regreso por `/auth/callback?next=/onboarding` conserva ambas cookies y se une sola. Pasados 15 min, o en otro navegador (sin cookies), cae con sesión en la
+   pantalla de confirmación (si conserva `pareja_invite`, 1 h) y decide; sin ninguna cookie usa "Tengo un código" en `/onboarding`.
+
+   Tabla de decisión (`inviteFlowDecision` + `inviteCookiesToClear`, `src/lib/invite-link.ts`; testeada en `invite-link.test.ts`):
+
+   | Invitación | Intención | Sesión | Pareja | Decisión | Qué pasa | Cookies que se borran |
+   |---|---|---|---|---|---|---|
+   | no | cualquiera | cualquiera | cualquiera | `ignore` | mensaje "No encontramos tu invitación" / sigue el flujo normal | ambas |
+   | sí | cualquiera | no | n/a | `show-forms` | registro / login embebidos | ninguna (cubre la confirmación de correo) |
+   | sí | cualquiera | sí | sí | `already-in-couple` | "Ya perteneces a una pareja." + "Ir al inicio" | ambas |
+   | sí | no | sí | no | `confirm` | pantalla "Sí, unirme" / "No, ahora no" | ninguna (la invitación hace falta para decidir) |
+   | sí | sí | sí | no | `join-now` | `accept_invitation` | ambas, siempre |
+
+   "No, ahora no" (`declineJoinAction`) borra ambas y va a `/onboarding`. Invariante testeada sobre las 16 combinaciones: sin intención **nunca** hay `join-now`, y `join-now`
+   solo ocurre con invitación + intención + sesión + sin pareja. `/onboarding` aplica la misma decisión (join-now -> handler; confirm -> `/unirse`).
+6. Respaldo: "Tengo un código" en `/onboarding` sigue igual (`joinCoupleAction`).
+
+## Salir de la pareja (migración 1100, caso A)
+
+Lógica pura y testeada: `src/lib/leave-couple.ts`, `src/lib/profile.ts` (`splitMembers`, `partnerState` con `left`, `memberLabel`, `profilePrefill`), `src/lib/expenses.ts` (`isAllowedPayer`) y `src/lib/realtime/events.ts` (`member_left`). No cambia el esquema: usa `couple_members.left_at` (NULL = activo; la fila no se borra) y `rpc(leave_couple)`.
+
+**Regla de oro**: "miembro" = `left_at IS NULL`. `getMembership()` filtra la fila propia con `.is(left_at, null)`; `members` son solo activos (ingresos, pagadores, cupo de invitación, "Total de los dos") y `formerMembers` solo sirve para MOSTRAR nombres ("Luis (ya no está)"). Quien salió no tiene fila activa, así que se comporta como "sin pareja" y el layout lo manda a `/onboarding`.
+
+```
+/ajustes (LeaveCoupleButton)
+  -> appConfirm (SweetAlert2, foco en Cancelar; aviso extra si eres el unico activo)
+  -> supabase.removeAllChannels()          # G8: cerrar el canal ANTES de salir (la BD no puede cortarlo)
+  -> leaveCoupleAction (servidor)
+       getUser()  ->  rpc(leave_couple)  # identidad = sesion, sin user_id del cliente
+       not_in_couple => exito silencioso (doble clic / otra pestana)
+       borra cookies pareja_invite y pareja_invite_intent (igual que logoutAction)
+       revalidatePath(/, layout); redirect(/onboarding?salio=1)
+  -> /onboarding muestra "Saliste de la pareja. Puedes crear una pareja nueva o unirte a otra."
+  (si la salida falla: se emite pareja:realtime-reconnect y el RealtimeProvider rehace el canal)
+```
+
+El `RealtimeProvider` vive en el layout de `(app)`: al navegar a `/onboarding` se desmonta y su cleanup hace `removeChannel`. Además, si llegara `member_left` del PROPIO usuario (los demás eventos propios se ignoran), cierra el canal y hace `router.replace(/onboarding?salio=1)`. Para quien se queda, `member_left` muestra "{nombre} salió de la pareja" y refresca; un `member_joined` con `op: UPDATE` es un reingreso ("{nombre} volvió a la pareja").
+
+### Pantalla /ajustes
+
+Dentro de `(app)` (el layout exige sesión, pareja activa y perfil completo). Secciones: **Tu pareja** (activos con "Perfil completo" / "Pendiente", más el exmiembro marcado "(ya no está)") y **Zona de cuidado** (botón "Salir de la pareja"). Acceso: icono de engranaje (Lucide `Settings`, 44 px) en la cabecera del Dashboard junto a "Cerrar sesión". Se eligió la cabecera y no la barra inferior porque esta ya tiene 4 destinos + el botón central de "Agregar gasto" (docs/diseno/02-sistema-visual.md §5) y es una acción poco frecuente y delicada: no debe competir con la navegación diaria.
+
+### Efectos en otras pantallas
+- **Gastos**: al crear, `paid_by` debe ser un miembro activo; al editar se conserva un pagador que ya salió (se muestra seleccionado y deshabilitado) pero no se elige uno nuevo que haya salido (`isAllowedPayer`; la BD no lo impide, G10). Lista y filtros resuelven el nombre de los exmiembros con "(ya no está)".
+- **Dashboard**: estado `left` -> tarjeta "{nombre} salió de la pareja. Los gastos que pagó se conservan. Invita a otra persona cuando quieras." con enlace a `/pareja/invitar`, donde se genera un código nuevo (las invitaciones anteriores se borraron al salir).
+- **Reingreso** (`accept_invitation` reactiva la fila con `profile_completed = false`, conservando nombre e ingreso): `/onboarding/perfil` preprellena ambos y, si cambia el ingreso base, congela los meses pasados con `freezePastMonthsBeforeIncomeChange` (la misma lógica de Presupuesto). La detección es "nombre distinto de Pareja"; un alta nueva no congela nada (comportamiento de 0900 sin cambios). Las cookies de invitación siguen el flujo normal: quien salió ya no tiene fila activa, así que `/onboarding/enlace` lo trata como "sin pareja" y llama a `accept_invitation`.
+
+### Comprobación manual con dos sesiones (pendiente: NO probado contra Supabase real)
+Requiere 1100 aplicada y dos navegadores (A y B) con cuentas distintas en la misma pareja.
+1. **Salir con pareja**: A abre Ajustes -> "Salir de la pareja" -> el diálogo muestra el texto base (sin aviso de pareja huérfana) y el foco está en Cancelar. Confirmar -> A llega a `/onboarding` con el aviso. En B aparece el aviso "A salió de la pareja", el Dashboard muestra la tarjeta de "salió", el total pasa a "Tu ingreso" y B sigue viendo todos sus datos.
+2. **Salir siendo el único**: con B ya sola, B sale: el diálogo añade "la pareja quedará sin acceso para nadie...". Tras confirmar, B va a `/onboarding`.
+3. **Reingreso a la misma pareja**: A (o B) genera código nuevo en `/pareja/invitar` y A lo usa. A llega a `/onboarding/perfil` con nombre e ingreso preprellenados; cambia el ingreso y guarda: los meses pasados no cambian. En B aparece "A volvió a la pareja".
+4. **Crear pareja nueva tras salir**: A (sin pareja) crea una pareja desde `/onboarding`; no ve nada de la anterior y la anterior sigue intacta para B.
+5. **Gastos del que salió**: en `/gastos` de B, los gastos que pagó A muestran "A (ya no está)"; el filtro "Quién pagó" lo lista etiquetado; al editar uno de esos gastos, A aparece seleccionado y deshabilitado y se puede guardar sin cambiar el pagador; crear un gasto nuevo solo ofrece a B.
+6. **Doble clic en confirmar**: pulsar rápido "Sí, salir de la pareja" (o repetir desde dos pestañas): una sola salida; la segunda llamada da `not_in_couple` y se trata como éxito.
+7. **Canal realtime cerrado**: con A fuera, B registra un gasto: A no recibe aviso ni refresco (consola de red: sin frames del canal `couple:<id>`). Si es posible, mantener la pestaña de A abierta en otra ruta de `(app)` mientras B sale desde otro dispositivo: A debe ser redirigida o, al refrescar, ir a `/onboarding`.
+8. **Cookies de invitación**: dejar una invitación pendiente en el navegador de A, salir de la pareja y comprobar que `pareja_invite` y `pareja_invite_intent` ya no existen.
+
+### Pendiente para Fury (1100, cliente)
+- Quien se une con un código y aún no completa su perfil solo ve `/onboarding/perfil` (fuera de `(app)`, sin /ajustes): la BD le permite salir, la UI no ofrece el botón. Decidir si se añade "Salir de la pareja" a esa pantalla.
+- G7: el que se queda aún puede leer por tabla el `monthly_income` e `income_adjustments` de quien salió; la app no los muestra, pero la RLS lo permite (decisión de producto/BD).
+- G8: el cierre del canal en el cliente de quien sale es el único freno del Realtime ya abierto; no se pudo verificar en vivo. Otros dispositivos de la misma cuenta mantienen su canal hasta reconectar o expirar el JWT (<= 1 h).
+- Historial de ingresos de Presupuesto: usa la vista `v_member_monthly_income`; los meses anteriores a la salida de A siguen mostrando su nombre e ingreso. No se filtró ni se marcó "(ya no está)" ahí.
+- El perfil de reingreso detecta "reingreso" por nombre distinto de "Pareja"; una señal explícita en BD sería más robusta.
+- Si en edición el gasto tiene pagador que salió y se elige otro activo, el exmiembro no se puede volver a elegir (la opción queda deshabilitada).
