@@ -28,6 +28,8 @@ export interface BudgetCategoryInput {
   plannedCents: Cents;
   frequency: Frequency;
   isActive: boolean;
+  /** 1300: gasto compartido (valor vigente, no historico). Opcional: ausente = false. */
+  isShared?: boolean;
   sortOrder: number;
 }
 
@@ -49,13 +51,19 @@ export interface BudgetGroup extends BudgetGroupInput {
 }
 
 export interface BudgetTotals {
+  /** Suma de los ingresos efectivos del mes. */
   incomeCents: Cents;
+  /**
+   * Disponible para gastos (1300): suma de los aportes al fondo comun. Es la base de "Quedan" y del sobrante.
+   * Sin fondo configurado (100 %) es igual a incomeCents.
+   */
+  availableCents: Cents;
   fixedCents: Cents;
   variableCents: Cents;
   childCents: Cents;
   /** Suma de cuotas mensuales de todas las categorias activas. */
   planCents: Cents;
-  /** Ingreso - plan (puede ser negativo). */
+  /** Disponible - plan (puede ser negativo). Con el fondo al 100 % equivale a ingreso - plan. */
   surplusCents: Cents;
   /** Parte del plan que viene de rubros anuales prorrateados. */
   annualProratedCents: Cents;
@@ -90,6 +98,8 @@ export function usageStatus(spentCents: Cents, plannedCents: Cents): UsageStatus
 
 export function computeBudget(input: {
   incomesCents: Cents[];
+  /** Disponible para gastos (suma de aportes). Omitido => todo el ingreso (fondo al 100 %). */
+  availableCents?: Cents;
   groups: BudgetGroupInput[];
   categories: BudgetCategoryInput[];
   /** Gasto real del mes por category_id (opcional). */
@@ -99,8 +109,10 @@ export function computeBudget(input: {
   const bySort = <T extends { sortOrder: number; name: string }>(a: T, b: T) =>
     a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'es');
 
+  const incomeCents = input.incomesCents.reduce((acc, c) => acc + c, 0);
   const totals: BudgetTotals = {
-    incomeCents: input.incomesCents.reduce((acc, c) => acc + c, 0),
+    incomeCents,
+    availableCents: input.availableCents ?? incomeCents,
     fixedCents: 0,
     variableCents: 0,
     childCents: 0,
@@ -153,7 +165,7 @@ export function computeBudget(input: {
     };
   });
 
-  totals.surplusCents = totals.incomeCents - totals.planCents;
+  totals.surplusCents = totals.availableCents - totals.planCents;
   totals.overIncome = totals.surplusCents < 0;
 
   return { groups, totals };
@@ -232,7 +244,7 @@ export function paidLabel(name: string): 'Pagado' | 'Aportado' {
 }
 
 /**
- * Sobrante proyectado = ingreso - suma por categoria de max(planeado, real).
+ * Sobrante proyectado = disponible para gastos (ingreso completo si no hay fondo) - suma por categoria de max(planeado, real).
  * Asi nunca se promete dinero ya comprometido: si una categoria se paso, el exceso resta;
  * si aun no llega al plan, se reserva el plan completo. Una categoria inactiva ya no tiene
  * plan (0) pero su gasto real del mes si cuenta. Puede ser negativo.
@@ -244,7 +256,7 @@ export function projectedSurplusCents(budget: Budget): Cents {
       committed += Math.max(c.isActive ? c.monthlyCents : 0, c.spentCents);
     }
   }
-  return budget.totals.incomeCents - committed;
+  return budget.totals.availableCents - committed;
 }
 
 export interface CategoryAlert {

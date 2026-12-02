@@ -474,6 +474,33 @@ body .ts-dropdown .optgroup-header {
   font-size: 13px;
 }
 
+/* ---------- Marca Aduo (Brand Kit v1.0): indigo #231F54 en claro, blanco en oscuro ---------- */
+.aduo-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.aduo-mark {
+  color: #231f54;
+  flex: none;
+}
+.aduo-wordmark {
+  font-family: var(--font-sora), var(--font-nunito), system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 1.875rem;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  color: rgb(var(--text));
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .aduo-mark {
+    color: #ffffff;
+  }
+}
+:root[data-theme='dark'] .aduo-mark {
+  color: #ffffff;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

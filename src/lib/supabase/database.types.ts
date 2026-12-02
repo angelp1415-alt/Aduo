@@ -10,6 +10,8 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 
 export type GroupKindDb = 'fijo' | 'variable' | 'hijo';
 export type FrequencyDb = 'mensual' | 'anual';
+/** 1300: modo de reparto de los gastos compartidos. */
+export type SplitModeDb = 'off' | '50_50' | 'proporcional';
 export type IncomeAdjustmentKindDb = 'sumar' | 'restar' | 'reemplazar';
 
 export type Database = {
@@ -85,6 +87,8 @@ export type Database = {
           frequency: FrequencyDb;
           monthly_amount: number;
           is_active: boolean;
+          /** 1300: gasto compartido. Valor vigente, NO historico (cambia el calculo de todos los meses). */
+          is_shared: boolean;
           sort_order: number;
           created_at: string;
           updated_at: string;
@@ -97,6 +101,7 @@ export type Database = {
           planned_amount?: number;
           frequency?: FrequencyDb;
           is_active?: boolean;
+          is_shared?: boolean;
           sort_order?: number;
         };
         Update: {
@@ -105,6 +110,8 @@ export type Database = {
           planned_amount?: number;
           frequency?: FrequencyDb;
           is_active?: boolean;
+          /** 1300: UPDATE permitido a authenticated (grant por columna + politica categories_update). */
+          is_shared?: boolean;
           sort_order?: number;
         };
         Relationships: [
@@ -259,6 +266,23 @@ export type Database = {
           },
         ];
       };
+      /** 1300: una fila por mes (append). Solo SELECT para clientes; se escribe con la RPC set_finance_settings. */
+      couple_finance_settings: {
+        Row: {
+          couple_id: string;
+          /** Primer dia del mes (YYYY-MM-01). */
+          effective_from: string;
+          /** numeric(5,2) 0..100 (PostgREST lo entrega como number). */
+          contribution_pct: number;
+          split_mode: SplitModeDb;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       invitations: {
         // code_hash NO es legible (GRANT de columnas en 0300).
         Row: {
@@ -306,6 +330,17 @@ export type Database = {
         };
         Relationships: [];
       };
+      /** 1300: gastos de categorias compartidas por mes y pagador. Mes sin gastos compartidos = sin fila. */
+      v_monthly_shared_paid: {
+        Row: {
+          couple_id: string;
+          /** YYYY-MM-01 */
+          month: string;
+          paid_by: string;
+          shared_total: number;
+        };
+        Relationships: [];
+      };
       v_monthly_totals: {
         Row: {
           couple_id: string;
@@ -336,6 +371,15 @@ export type Database = {
       /** 1100: sin parametros (identidad = auth.uid()). Errores: not_authenticated, not_in_couple. */
       leave_couple: {
         Args: Record<string, never>;
+        Returns: undefined;
+      };
+      /**
+       * 1300: fija el aporte % y/o el modo de reparto DESDE EL MES ACTUAL (la BD calcula el mes). Identidad = auth.uid().
+       * NULL/ausente conserva el valor vigente de ese campo. Errores: not_authenticated, not_in_couple, profile_incomplete,
+       * invalid_contribution_pct, invalid_split_mode, nothing_to_change.
+       */
+      set_finance_settings: {
+        Args: { p_contribution_pct?: number | null; p_split_mode?: SplitModeDb | null };
         Returns: undefined;
       };
     };

@@ -1,16 +1,19 @@
 'use client';
 
-import { useState } from 'react';
-import { CalendarRange, ChevronDown, ClipboardList, OctagonAlert, Plus } from 'lucide-react';
+import Link from 'next/link';
+import { useState, useTransition } from 'react';
+import { CalendarRange, ChevronDown, ClipboardList, OctagonAlert, Plus, Users } from 'lucide-react';
 import { PageMain } from '@/components/layout/PageHeader';
 import { Money } from '@/components/ui/Money';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import type { Budget, BudgetCategory, BudgetGroup } from '@/lib/budget';
+import { appAlert, appConfirm, appToast } from '@/lib/dialogs';
 import { formatMoney } from '@/lib/money';
 import { CategoryIcon } from '@/components/ui/CategoryIcon';
 import { GROUP_ICONS } from '@/lib/icons';
 import { CategorySheet, type CategorySheetTarget } from './CategorySheet';
+import { setGroupSharedAction } from './actions';
 import { IncomeSection, type HistoryView, type IncomeMemberView } from './IncomeSection';
 
 export interface BudgetIncomeProps {
@@ -23,12 +26,22 @@ export interface BudgetIncomeProps {
   frozenMonthsCount: number;
 }
 
+/** Fondo comun activo (aporte < 100 %): el "disponible" reemplaza al ingreso en el resumen. null = como siempre. */
+export interface BudgetFundProps {
+  /** "50 % de sus ingresos" */
+  description: string;
+  /** Suma de los ingresos efectivos (para mostrar de donde sale el disponible). */
+  incomeCents: number;
+}
+
 export function BudgetView({
   budget,
   income,
+  fund,
 }: {
   budget: Budget;
   income: BudgetIncomeProps;
+  fund: BudgetFundProps | null;
 }) {
   const [category, setCategory] = useState<CategorySheetTarget | null>(null);
   // Remonta la hoja en cada apertura para limpiar el estado del formulario.
@@ -43,7 +56,23 @@ export function BudgetView({
 
   return (
     <PageMain>
-      <SummaryBar planCents={totals.planCents} incomeCents={totals.incomeCents} surplusCents={totals.surplusCents} />
+      <SummaryBar
+        planCents={totals.planCents}
+        incomeCents={fund ? totals.availableCents : totals.incomeCents}
+        incomeLabel={fund ? 'Disponible' : 'Ingreso'}
+        surplusCents={totals.surplusCents}
+        overLabel={fund ? 'del disponible' : 'del ingreso'}
+      />
+
+      {fund ? (
+        <p className="rounded-md bg-accent-soft px-3 py-2 text-[13px] font-semibold">
+          Disponible para gastos ({fund.description}): {formatMoney(totals.availableCents)} de {formatMoney(fund.incomeCents)} de
+          ingresos.{' '}
+          <Link href="/ajustes#fondo-comun" className="inline-flex min-h-tap items-center font-bold text-accent">
+            Cambiar en Ajustes
+          </Link>
+        </p>
+      ) : null}
 
       <IncomeSection {...income} />
 
@@ -75,7 +104,7 @@ export function BudgetView({
         Agregar categoría
       </button>
 
-      <TotalsCard budget={budget} />
+      <TotalsCard budget={budget} fundActive={fund !== null} />
 
       <p className="text-[13px] font-semibold text-muted">
         Los rubros anuales se dividen entre 12 y se acumulan mes a mes. Toca una categoría para editar su monto.
@@ -94,7 +123,19 @@ export function BudgetView({
   );
 }
 
-function SummaryBar({ planCents, incomeCents, surplusCents }: { planCents: number; incomeCents: number; surplusCents: number }) {
+function SummaryBar({
+  planCents,
+  incomeCents,
+  incomeLabel,
+  surplusCents,
+  overLabel,
+}: {
+  planCents: number;
+  incomeCents: number;
+  incomeLabel: string;
+  surplusCents: number;
+  overLabel: string;
+}) {
   const over = surplusCents < 0;
   return (
     <section
@@ -108,7 +149,7 @@ function SummaryBar({ planCents, incomeCents, surplusCents }: { planCents: numbe
       </div>
       <div>
         <Money cents={incomeCents} className="block text-[17px] font-extrabold" />
-        <span className="text-xs font-bold text-muted">Ingreso</span>
+        <span className="text-xs font-bold text-muted">{incomeLabel}</span>
       </div>
       <div className={over ? 'text-danger' : 'text-ok'}>
         <Money cents={surplusCents} className="block text-[17px] font-extrabold" />
@@ -119,7 +160,7 @@ function SummaryBar({ planCents, incomeCents, surplusCents }: { planCents: numbe
       </div>
       {over ? (
         <p className="col-span-3 text-[13px] font-bold text-danger" role="alert">
-          Te pasas {formatMoney(-surplusCents)} del ingreso
+          Te pasas {formatMoney(-surplusCents)} {overLabel}
         </p>
       ) : null}
     </section>
@@ -129,6 +170,26 @@ function SummaryBar({ planCents, incomeCents, surplusCents }: { planCents: numbe
 function GroupAccordion({ group, onEdit }: { group: BudgetGroup; onEdit: (c: BudgetCategory) => void }) {
   const Icon = GROUP_ICONS[group.kind];
   const visible = group.categories.filter((c) => c.isActive);
+  const allShared = visible.length > 0 && visible.every((c) => c.isShared === true);
+  const [busy, startTransition] = useTransition();
+
+  /** Accion masiva: avisa que NO es historico (cambia el calculo de todos los meses) y pide confirmacion. */
+  const onToggleGroup = async () => {
+    const next = !allShared;
+    const ok = await appConfirm(
+      next ? `¿Marcar todo ${group.name} como compartido?` : `¿Quitar lo compartido de ${group.name}?`,
+      next
+        ? 'Las categorías activas de este grupo pasarán a ser gastos compartidos. Vale para todos los meses, también los pasados: no es histórico.'
+        : 'Las categorías activas de este grupo dejarán de ser gastos compartidos. Cambia el balance de todos los meses, también los pasados: no es histórico.',
+      { confirmText: next ? 'Sí, marcar' : 'Sí, quitar', cancelText: 'Cancelar' },
+    );
+    if (!ok) return;
+    startTransition(async () => {
+      const res = await setGroupSharedAction(group.id, next);
+      if (res.ok) await appToast(res.message ?? 'Listo');
+      else await appAlert('No se pudo cambiar', res.error ?? 'Intenta de nuevo.', 'danger');
+    });
+  };
   const isAlert = (status: string) => status === 'warn' || status === 'over';
   const hasAlert = visible.some((c) => isAlert(c.status)) || isAlert(group.status);
   return (
@@ -166,13 +227,27 @@ function GroupAccordion({ group, onEdit }: { group: BudgetGroup; onEdit: (c: Bud
       {visible.length === 0 ? (
         <p className="border-t border-border px-4 py-3 text-muted">Sin categorías todavía.</p>
       ) : (
-        <ul>
-          {visible.map((c) => (
-            <li key={c.id}>
-              <CategoryRow category={c} onEdit={() => onEdit(c)} />
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul>
+            {visible.map((c) => (
+              <li key={c.id}>
+                <CategoryRow category={c} onEdit={() => onEdit(c)} />
+              </li>
+            ))}
+          </ul>
+          <div className="border-t border-border px-4 py-2">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm min-h-tap"
+              onClick={() => void onToggleGroup()}
+              disabled={busy}
+              aria-busy={busy}
+            >
+              <Users size={20} aria-hidden="true" />
+              {allShared ? 'Quitar lo compartido de todo el grupo' : 'Marcar todo el grupo como compartido'}
+            </button>
+          </div>
+        </>
       )}
     </details>
   );
@@ -184,7 +259,7 @@ function CategoryRow({ category: c, onEdit }: { category: BudgetCategory; onEdit
       type="button"
       onClick={onEdit}
       className="block min-h-[60px] w-full border-t border-border px-4 py-3 text-left"
-      aria-label={`Editar ${c.name}`}
+      aria-label={`Editar ${c.name}${c.isShared ? ' (compartida)' : ''}`}
     >
       <div className="flex items-center gap-3">
         <span className="icon-box h-10 w-10" aria-hidden="true">
@@ -192,7 +267,15 @@ function CategoryRow({ category: c, onEdit }: { category: BudgetCategory; onEdit
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-2">
-            <strong className="truncate">{c.name}</strong>
+            <strong className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate">{c.name}</span>
+              {c.isShared ? (
+                <span className="tag flex-none" title="Gasto compartido: entra en el reparto entre los dos">
+                  <Users size={14} aria-hidden="true" />
+                  Compartida
+                </span>
+              ) : null}
+            </strong>
             <span className="flex-none text-[13px] font-semibold">
               <Money cents={c.spentCents} /> <span className="text-muted">/ {formatMoney(c.monthlyCents)}</span>
             </span>
@@ -215,7 +298,7 @@ function CategoryRow({ category: c, onEdit }: { category: BudgetCategory; onEdit
   );
 }
 
-function TotalsCard({ budget: { totals } }: { budget: Budget }) {
+function TotalsCard({ budget: { totals }, fundActive }: { budget: Budget; fundActive: boolean }) {
   const rows: { label: string; cents: number; strong?: boolean }[] = [
     { label: 'Fijos', cents: totals.fixedCents },
     { label: 'Variables', cents: totals.variableCents },
@@ -236,7 +319,7 @@ function TotalsCard({ budget: { totals } }: { budget: Budget }) {
           </div>
         ))}
         <div className="flex items-baseline justify-between gap-2 border-t border-border pt-1">
-          <dt className="font-bold">Sobrante (ingresos − plan)</dt>
+          <dt className="font-bold">{fundActive ? 'Sobrante (disponible − plan)' : 'Sobrante (ingresos − plan)'}</dt>
           <dd className={totals.overIncome ? 'text-danger' : 'text-ok'}>
             <Money cents={totals.surplusCents} />
           </dd>

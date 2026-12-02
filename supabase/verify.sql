@@ -299,6 +299,10 @@ where pubname = 'supabase_realtime' and schemaname = 'public';
 -- la 1000 lo tiene solo en un comentario FUERA del cuerpo, asi que 34 puede dar false con la 1000 aplicada (la 1100 redefine el guard y
 -- lo incluye en un comentario del cuerpo). Ver REVISION G.
 -- 41 (1200, docs/seguridad/auditoria-05.md) da false mientras la 1200 no este aplicada.
+-- 42-45 (1300, fondo comun + reparto) dan false mientras la 1300 no este aplicada. OJO: con la 1300 aplicada el chequeo 3 (28 politicas)
+-- pasa a dar false porque la tabla nueva anade 1 politica (29 en total); es esperado, no un fallo (el chequeo 3 no se edito).
+-- 46-48 (1400, docs/seguridad/auditoria-06.md: sello de quien cambio is_shared / el fondo y evento category_shared_changed) dan
+-- false mientras la 1400 no este aplicada (requiere la 1300). La 1400 no anade politicas (el chequeo 3 no cambia por ella).
 -- =====================================================================================================
 select chk as chequeo, ok, detalle
 from (
@@ -312,9 +316,10 @@ from (
                     where c.oid = to_regclass('private.invitation_attempts')), false),
          'tabla de intentos con RLS'
   union all
-  select 3, 'politicas_public_total_28',
-         (select count(*) from pg_policies where schemaname = 'public') = 28,
-         'couples 2, couple_members 2, budget_groups 4, categories 4, expenses 4, goals 4, snapshots 3, invitations 1, income_adjustments 4'
+  select 3, 'politicas_public_total_28 (29 desde la 1300)',
+         (select count(*) from pg_policies where schemaname = 'public')
+           = 28 + case when to_regclass('public.couple_finance_settings') is not null then 1 else 0 end,
+         'couples 2, couple_members 2, budget_groups 4, categories 4, expenses 4, goals 4, snapshots 3, invitations 1, income_adjustments 4 (+1 couple_finance_settings tras la 1300)'
   union all
   select 4, 'sin_politicas_para_anon_o_public',
          not exists (select 1 from pg_policies where schemaname = 'public' and roles && array['anon', 'public']::name[]),
@@ -634,5 +639,112 @@ from (
                               and not has_function_privilege('authenticated', p.oid, 'EXECUTE')
                          from pg_proc p where p.oid = to_regprocedure('private.enforce_expense_payer_active()')), false),
          'false hasta aplicar la 1200: trigger BEFORE INSERT OR UPDATE OF paid_by en expenses; funcion INVOKER, search_path vacio, sin EXECUTE'
+  union all
+  select 42, 'couple_finance_settings_rls_grants_y_checks (1300)',
+         coalesce((select c.relrowsecurity from pg_class c where c.oid = to_regclass('public.couple_finance_settings')), false)
+         and (select count(*) from pg_policies
+               where schemaname = 'public' and tablename = 'couple_finance_settings'
+                 and cmd = 'SELECT' and roles = array['authenticated']::name[]) = 1
+         and (select count(*) from pg_policies where schemaname = 'public' and tablename = 'couple_finance_settings') = 1
+         and coalesce(has_table_privilege('authenticated', to_regclass('public.couple_finance_settings'), 'SELECT'), false)
+         and not coalesce(has_table_privilege('authenticated', to_regclass('public.couple_finance_settings'),
+                                              'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'), true)
+         and not coalesce(has_any_column_privilege('authenticated', to_regclass('public.couple_finance_settings'), 'INSERT,UPDATE'), true)
+         and not coalesce(has_any_column_privilege('anon', to_regclass('public.couple_finance_settings'), 'SELECT,INSERT,UPDATE,REFERENCES'), true)
+         and not coalesce(has_table_privilege('anon', to_regclass('public.couple_finance_settings'), 'DELETE,TRUNCATE,TRIGGER'), true)
+         and (select count(*) from pg_constraint
+               where conrelid = to_regclass('public.couple_finance_settings') and contype = 'c' and convalidated
+                 and conname in ('ck_couple_finance_settings_month_first', 'ck_couple_finance_settings_month_range',
+                                 'ck_couple_finance_settings_pct', 'ck_couple_finance_settings_mode')) = 4
+         and exists (select 1 from pg_constraint
+                      where conrelid = to_regclass('public.couple_finance_settings') and conname = 'pk_couple_finance_settings'
+                        and contype = 'p' and array_length(conkey, 1) = 2)
+         and exists (select 1 from pg_attribute a
+                      where a.attrelid = to_regclass('public.couple_finance_settings') and a.attname = 'contribution_pct'
+                        and not a.attisdropped and format_type(a.atttypid, a.atttypmod) = 'numeric(5,2)' and a.attnotnull),
+         'false hasta aplicar la 1300: RLS, 1 politica SELECT (authenticated), sin INSERT/UPDATE/DELETE para clientes, anon nada, 4 CHECK, PK (couple_id, effective_from), numeric(5,2). Nota: el chequeo 3 (28 politicas) pasa a 29 con esta tabla'
+  union all
+  select 43, 'set_finance_settings_definer_sin_couple_id_solo_authenticated (1300)',
+         coalesce((select p.pronargs = 2 and p.prorettype = 'void'::regtype and p.prosecdef
+                          and coalesce(p.proconfig @> array['search_path=""'], false)
+                          and p.proargnames = array['p_contribution_pct', 'p_split_mode']
+                          and p.prosrc like '%not_in_couple%' and p.prosrc like '%invalid_contribution_pct%'
+                          and p.prosrc like '%invalid_split_mode%' and p.prosrc like '%America/Santo_Domingo%'
+                          and p.prosrc like '%for update%' and p.prosrc like '%left_at is null%'
+                     from pg_proc p where p.oid = to_regprocedure('public.set_finance_settings(numeric,text)')), false)
+         and not coalesce(has_function_privilege('anon', to_regprocedure('public.set_finance_settings(numeric,text)'), 'EXECUTE'), true)
+         and coalesce(has_function_privilege('authenticated', to_regprocedure('public.set_finance_settings(numeric,text)'), 'EXECUTE'), false),
+         'false hasta aplicar la 1300: RPC void, SECURITY DEFINER, search_path vacio, identidad por auth.uid() (sin couple_id), mes en America/Santo_Domingo, bloqueo FOR UPDATE; anon sin EXECUTE'
+  union all
+  select 44, 'categories_is_shared_y_vista_compartidos (1300)',
+         exists (select 1 from pg_attribute a
+                  where a.attrelid = 'public.categories'::regclass and a.attname = 'is_shared' and not a.attisdropped
+                    and a.atttypid = 'boolean'::regtype and a.attnotnull
+                    and has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE')
+                    and not has_column_privilege('anon', a.attrelid, a.attnum, 'UPDATE')
+                    and exists (select 1 from pg_attrdef d
+                                 where d.adrelid = a.attrelid and d.adnum = a.attnum
+                                   and pg_get_expr(d.adbin, d.adrelid) = 'false'))
+         and not exists (select 1 from pg_attribute a
+                          where a.attrelid = 'public.categories'::regclass and a.attname in ('couple_id', 'id', 'monthly_amount', 'created_at')
+                            and has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE'))
+         and coalesce((select c.reloptions @> array['security_invoker=true']
+                              and pg_get_viewdef(c.oid) ilike '%is_shared%' and pg_get_viewdef(c.oid) ilike '%least(%'
+                              and has_table_privilege('authenticated', c.oid, 'SELECT')
+                              and not has_table_privilege('authenticated', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                              and not has_any_column_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                              and (select string_agg(a.attname, ',' order by a.attnum) from pg_attribute a
+                                    where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped)
+                                  = 'couple_id,month,paid_by,shared_total'
+                         from pg_class c where c.oid = to_regclass('public.v_monthly_shared_paid')), false),
+         'false hasta aplicar la 1300: is_shared boolean NOT NULL default false (UPDATE solo esa columna nueva; couple_id/id/monthly_amount siguen sin UPDATE); vista security_invoker, solo SELECT, 4 columnas, sin overflow (least)'
+  union all
+  select 45, 'realtime_settings_changed_trigger_definer_sin_execute (1300)',
+         coalesce((select pg_get_triggerdef(t.oid) ilike '%AFTER INSERT OR UPDATE ON public.couple_finance_settings%'
+                     from pg_trigger t
+                    where t.tgrelid = to_regclass('public.couple_finance_settings') and t.tgname = 'trg_couple_finance_settings_realtime'
+                      and not t.tgisinternal and t.tgenabled <> 'D'), false)
+         and coalesce((select p.prosecdef and coalesce(p.proconfig @> array['search_path=""'], false)
+                              and p.prosrc like '%settings_changed%' and p.prosrc like '%exception when others%'
+                              and not has_function_privilege('anon', p.oid, 'EXECUTE')
+                              and not has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                         from pg_proc p where p.oid = to_regprocedure('private.rt_finance_settings_changed()')), false),
+         'false hasta aplicar la 1300: evento settings_changed; trigger AFTER INSERT OR UPDATE, SECURITY DEFINER, search_path vacio, tolera fallo de Realtime, sin EXECUTE para clientes'
+  union all
+  select 46, 'categories_sello_is_shared (1400)',
+         (select count(*) from pg_attribute a
+           where a.attrelid = 'public.categories'::regclass and not a.attisdropped
+             and a.attname in ('shared_changed_by', 'shared_changed_at')
+             and not has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE')) = 2
+         and coalesce((select pg_get_triggerdef(t.oid) ilike '%BEFORE INSERT OR UPDATE OF is_shared ON public.categories%'
+                         from pg_trigger t where t.tgrelid = 'public.categories'::regclass
+                          and t.tgname = 'trg_categories_stamp_shared' and not t.tgisinternal and t.tgenabled <> 'D'), false)
+         and coalesce((select not p.prosecdef and coalesce(p.proconfig @> array['search_path=""'], false)
+                              and not has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                         from pg_proc p where p.oid = to_regprocedure('private.stamp_category_shared()')), false),
+         'false hasta aplicar la 1400: shared_changed_by/at sin UPDATE para clientes; trigger BEFORE INSERT OR UPDATE OF is_shared, INVOKER, search_path vacio'
+  union all
+  select 47, 'couple_finance_settings_updated_by (1400)',
+         coalesce((select not has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE')
+                          and not has_column_privilege('authenticated', a.attrelid, a.attnum, 'INSERT')
+                     from pg_attribute a where a.attrelid = to_regclass('public.couple_finance_settings')
+                      and a.attname = 'updated_by' and not a.attisdropped), false)
+         and coalesce((select pg_get_triggerdef(t.oid) ilike '%BEFORE INSERT OR UPDATE OF contribution_pct, split_mode%'
+                         from pg_trigger t where t.tgrelid = to_regclass('public.couple_finance_settings')
+                          and t.tgname = 'trg_couple_finance_settings_stamp' and not t.tgisinternal and t.tgenabled <> 'D'), false)
+         and coalesce((select not p.prosecdef and not has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                         from pg_proc p where p.oid = to_regprocedure('private.stamp_finance_settings()')), false),
+         'false hasta aplicar la 1400: updated_by sin escritura de clientes; trigger BEFORE INSERT OR UPDATE OF contribution_pct, split_mode'
+  union all
+  select 48, 'realtime_category_shared_changed (1400)',
+         coalesce((select pg_get_triggerdef(t.oid) ilike '%AFTER UPDATE ON public.categories REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT%'
+                     from pg_trigger t where t.tgrelid = 'public.categories'::regclass
+                      and t.tgname = 'trg_categories_shared_realtime' and not t.tgisinternal and t.tgenabled <> 'D'), false)
+         and coalesce((select p.prosecdef and coalesce(p.proconfig @> array['search_path=""'], false)
+                              and p.prosrc like '%category_shared_changed%' and p.prosrc like '%exception when others%'
+                              and not has_function_privilege('anon', p.oid, 'EXECUTE')
+                              and not has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                         from pg_proc p where p.oid = to_regprocedure('private.rt_categories_shared_changed()')), false),
+         'false hasta aplicar la 1400: evento category_shared_changed por sentencia (tablas de transicion), SECURITY DEFINER, search_path vacio, tolera fallo, sin EXECUTE'
 ) r
 order by n;

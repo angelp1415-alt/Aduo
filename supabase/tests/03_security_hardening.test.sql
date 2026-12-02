@@ -27,7 +27,13 @@ begin
   ok := false;
   begin perform public.accept_invitation(v_code); exception when others then ok := sqlerrm = 'too_many_attempts'; end;
   assert ok, 'tras 5 fallos debe lanzar too_many_attempts';
+  -- Bajo RLS el atacante ve 0 filas de esa pareja (confirma el aislamiento, no que "no entro"): comprobar como duenio.
+  assert (select count(*) from public.couple_members where couple_id = couple1) = 0, 'RLS: el atacante no debe ver la pareja ajena';
+  reset role;
   assert (select count(*) from public.couple_members where couple_id = couple1) = 1, 'el atacante no entro';
+  assert not exists (select 1 from public.couple_members where user_id = x), 'el atacante no tiene fila de miembro';
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', x, 'role', 'authenticated')::text, true);
 
   -- La tabla de intentos no es accesible para authenticated
   ok := false;

@@ -15,11 +15,13 @@ Estado (0900 incluida): escrito, **no ejecutado** contra una BD real (revisar al
 | 5 | `20261126000500_views.sql` | vistas `security_invoker` |
 | 6 | `20261126000600_security_hardening.sql` | vistas solo SELECT, default privileges sin `authenticated`, limite de intentos en `accept_invitation` |
 | 7 | `20261126000700_zero_defaults_and_income_adjustments.sql` | plantilla con TODOS los montos en 0, `create_couple` sin nombres inventados, tabla `income_adjustments`, vista `v_member_monthly_income`, totales con ingreso efectivo |
-| 8 | `20261201000800_money_integrity.sql` | **PENDIENTE de aprobar/aplicar** (auditoria-02): CHECK `<> 'NaN'` en columnas de dinero; mes de ajustes en 2000-01..2100-12; `v_member_monthly_income` y `v_monthly_totals` acotadas a 9,999,999,999.99 (sin overflow) |
-| 9 | `20261201000900_realtime_and_member_profile.sql` | **PENDIENTE de aplicar** (independiente de la 0800): tiempo real privado por pareja (Broadcast desde la BD + politica en `realtime.messages`); `couple_members.profile_completed` (+ trigger false->true); `create_couple` / `accept_invitation` lo fijan |
+| 8 | `20261201000800_money_integrity.sql` | **APLICADA y verificada** (verify.sql chequeo 27 = true; auditoria-02): CHECK `<> 'NaN'` en columnas de dinero; mes de ajustes en 2000-01..2100-12; `v_member_monthly_income` y `v_monthly_totals` acotadas a 9,999,999,999.99 (sin overflow) |
+| 9 | `20261201000900_realtime_and_member_profile.sql` | **APLICADA y verificada** (verify.sql chequeos 28-33 = true; independiente de la 0800): tiempo real privado por pareja (Broadcast desde la BD + politica en `realtime.messages`); `couple_members.profile_completed` (+ trigger false->true); `create_couple` / `accept_invitation` lo fijan |
 | 10 | `20261202001000_member_name_guard.sql` | guard del nombre con normalizacion Unicode (auditoria-03 L-1); dada por aplicada |
-| 11 | `20261202001100_leave_couple.sql` | **PENDIENTE de aplicar** (encima de 0100..1000): salir de la pareja (caso A, soft-leave): `couple_members.left_at`, indice unico parcial, `public.leave_couple()`, solo miembros ACTIVOS en RLS/trigger/RPC, reingreso, vista de ingreso, evento `member_left`. Se aplica con `apply-1100.sql` (identico, verificado con `cmp`) |
-| 12 | `20261202001200_expense_payer_active.sql` | **PENDIENTE de aprobar/aplicar** (auditoria-05, G10; encima de 0100..1100): trigger `BEFORE INSERT OR UPDATE OF paid_by` en `expenses`: un gasto nuevo o un cambio de pagador no puede ir a quien ya salio (`payer_not_active`, 23514). Editar un gasto viejo del exmiembro sin cambiar el pagador sigue permitido. Se aplica con `apply-1200.sql` (identico, verificado con `cmp`); prueba `tests/08_expense_payer_active.test.sql`; `verify.sql` chequeo 41 |
+| 11 | `20261202001100_leave_couple.sql` | **APLICADA y verificada (2026-12-02; tests 07-10 pasan contra la base real)** (encima de 0100..1000): salir de la pareja (caso A, soft-leave): `couple_members.left_at`, indice unico parcial, `public.leave_couple()`, solo miembros ACTIVOS en RLS/trigger/RPC, reingreso, vista de ingreso, evento `member_left`. Se aplica con `apply-1100.sql` (identico, verificado con `cmp`) |
+| 12 | `20261202001200_expense_payer_active.sql` | **APLICADA y verificada (2026-12-02; tests 07-10 pasan contra la base real)** (auditoria-05, G10; encima de 0100..1100): trigger `BEFORE INSERT OR UPDATE OF paid_by` en `expenses`: un gasto nuevo o un cambio de pagador no puede ir a quien ya salio (`payer_not_active`, 23514). Editar un gasto viejo del exmiembro sin cambiar el pagador sigue permitido. Se aplica con `apply-1200.sql` (identico, verificado con `cmp`); prueba `tests/08_expense_payer_active.test.sql`; `verify.sql` chequeo 41 |
+| 13 | `20261202001300_finance_settings_and_shared_split.sql` | **APLICADA y verificada (2026-12-02; tests 07-10 pasan contra la base real)** (encima de 0100..1100; independiente de la 1200: no toca `expenses`): fondo comun (aporte %) + reparto de gastos compartidos. Tabla `couple_finance_settings` (una fila por mes), RPC `set_finance_settings(p_contribution_pct, p_split_mode)`, `categories.is_shared`, vista `v_monthly_shared_paid`, evento realtime `settings_changed`. Se aplica con `apply-1300.sql` (identico, verificado con `cmp`; 17 KB) o por partes con `apply-1300-partes/1..4` (en orden); prueba `tests/09_finance_settings.test.sql`; `verify.sql` chequeos 42-45 |
+| 14 | `20261202001400_shared_split_audit.sql` | **APLICADA y verificada (2026-12-02; tests 07-10 pasan contra la base real)** (auditoria-06; requiere la 1300): quien cambio que en el reparto. `categories.shared_changed_by/at` y `couple_finance_settings.updated_by` (los pone un trigger; clientes sin escritura) + evento realtime `category_shared_changed` (uno por sentencia: `op, couple_id, shared_count, unshared_count, category, actor_id, actor_name`). Se aplica con `apply-1400.sql` (identico, verificado con `cmp`; 9 KB); prueba `tests/10_shared_split_audit.test.sql`; `verify.sql` chequeos 46-48 |
 
 0800: con 0100..0700 ya aplicadas, pegar SOLO `migrations/20261201000800_money_integrity.sql` en el SQL Editor (o `supabase db push`)
 y después correr `tests/05_money_integrity.test.sql`. Todavía NO está en `apply-all.sql` (añadirla entre la 0700 y la 0900 cuando se apruebe).
@@ -27,6 +29,14 @@ y después correr `tests/05_money_integrity.test.sql`. Todavía NO está en `app
 `tests/05b_realtime_and_profile.test.sql` en local/staging y despues `verify.sql` (chequeos 28-33). `apply-all.sql` = 0100..0700 + 0900 (sin 0800).
 1100: con 0100..1000 aplicadas, pegar SOLO `supabase/apply-1100.sql` en el SQL Editor (sin BEGIN/COMMIT; idempotente), correr
 `tests/07_leave_couple.test.sql` en local/staging y despues `verify.sql` (chequeos 35-40). `apply-all.sql` NO incluye 0800, 1000 ni 1100.
+1300: con 0100..1100 aplicadas (la 1200 es opcional y no interfiere), pegar `supabase/apply-1300.sql` en el SQL Editor (sin BEGIN/COMMIT; idempotente) o,
+si el editor se queja del tamano, las 4 partes de `supabase/apply-1300-partes/` EN ORDEN (1-tabla-ajustes, 2-rpc-set-finance-settings,
+3-categoria-compartida-y-vista, 4-tiempo-real; cada una re-ejecutable; unidas = `apply-1300.sql`). Despues `tests/09_finance_settings.test.sql` en
+local/staging y `verify.sql` (chequeos 42-45). Con la 1300 aplicada el chequeo 3 de `verify.sql` (28 politicas) da false: pasa a 29 (la tabla nueva anade una
+politica SELECT); es esperado. Si se reaplica 0300 (revoca los grants por columna: se pierde `update (is_shared)` y el SELECT de la tabla/vista nuevas) o 0500/0600/0700,
+reaplicar la 1300. `apply-all.sql` NO incluye la 1300.
+1400 (auditoria-06, requiere la 1300): pegar `supabase/apply-1400.sql` en el SQL Editor (sin BEGIN/COMMIT; idempotente; 9 KB, sin partes). Despues
+`tests/10_shared_split_audit.test.sql` en local/staging y `verify.sql` (chequeos 46-48). La app ya entiende `category_shared_changed` (antes de aplicar no llega).
 Si despues de la 1100 se reaplica 0300 (reescribe `is_couple_member` SIN `left_at`: un ex-miembro recuperaria acceso), 0400 (`create_invitation`),
 0600/0700/0900 (`accept_invitation`/`create_couple`), 0800 (`v_member_monthly_income`), 1000 (guard) o 0200 (trigger max 2), reaplicar la 1100 inmediatamente.
 Si se reaplica 0300 (o 0600/0700) despues de la 0900, volver a aplicar la 0900: 0300 revoca los grants por columna (incl. `profile_completed`) y
@@ -70,6 +80,8 @@ psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/05_money_integrity.test.sql 
 psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/05b_realtime_and_profile.test.sql   # requiere la 0900 (y realtime.send / realtime.messages)
 psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/06_member_name_guard.test.sql        # requiere la 1000
 psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/07_leave_couple.test.sql             # requiere 0800 + 0900 + 1000 + 1100 (y realtime.messages)
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/09_finance_settings.test.sql         # requiere 0100..1100 + 1300 (la 1200 es opcional; y realtime.messages)
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/10_shared_split_audit.test.sql       # requiere 0100..1100 + 1300 + 1400 (y realtime.messages)
 ```
 Cada una imprime `OK ...` si todos los `assert` pasan.
 
@@ -77,7 +89,8 @@ Cada una imprime `OK ...` si todos los `assert` pasan.
 `couples`, `couple_members` (ingreso mensual, `profile_completed` (0900), `left_at` (1100: NULL = activo), max 2 ACTIVOS, un usuario = una pareja ACTIVA), `budget_groups` (fijo|variable|hijo),
 `categories` (planned_amount, frequency mensual|anual, `monthly_amount` generada: anual = /12), `expenses`,
 `goals`, `monthly_snapshots` (unico por pareja y mes), `invitations` (guarda solo hash SHA-256 del codigo),
-`income_adjustments` (0700, ver abajo).
+`income_adjustments` (0700, ver abajo), `couple_finance_settings` (1300: aporte % y modo de reparto por mes; ver "Fondo comun y reparto").
+`categories.is_shared` (1300, boolean not null default false): categoria de gasto compartido.
 
 ## RPC (todas `SECURITY DEFINER`, `search_path=''`, solo rol `authenticated`, identidad via `auth.uid()`)
 
@@ -88,6 +101,8 @@ public.create_invitation(p_ttl_hours integer default 48)
                      returns table (code text, expires_at timestamptz)          -- codigo 10 chars, visible solo aqui
 public.accept_invitation(p_code text) returns uuid                              -- couple_id, o NULL si el codigo es invalido/usado/expirado (0600; desde 0900 el miembro nuevo entra con profile_completed = false; desde 1100 reactiva la fila si ya fue miembro de ESA pareja)
 public.leave_couple() returns void                                              -- 1100: sin parametros; marca left_at = now() en la fila activa de auth.uid()
+public.set_finance_settings(p_contribution_pct numeric default null,
+                            p_split_mode text default null) returns void        -- 1300: fija aporte % y/o modo del MES ACTUAL (ver "Fondo comun y reparto")
 ```
 Desde 0700 `create_couple` ya NO inventa nombres: nombre de pareja o propio vacio/NULL => `invalid_name` (errcode 22023). La firma
 (`text, text, numeric`) no cambia; los DEFAULT de los parametros se conservan porque `CREATE OR REPLACE` no permite quitarlos
@@ -118,6 +133,8 @@ Las tablas NO se agregan a la publication `supabase_realtime` (verify chequeo 33
   (SELECT, `authenticated`, solo `extension = 'broadcast'`): `private.is_couple_member(private.couple_topic_id(realtime.topic()))`.
   Sin politica INSERT: los clientes NO pueden emitir ni suplantar eventos; solo los triggers SECURITY DEFINER (`realtime.send(..., private => true)`).
   Un fallo de Realtime en un trigger se captura (WARNING) y no revierte la escritura del usuario.
+- Nota de plataforma: `realtime.send` de Supabase agrega una clave `id` (uuid aleatorio, sin datos) a todo payload objeto que no la traiga. Los eventos `expense` e `income_adjustment` ya llevan `id` propio (el de la fila); `member_joined`, `member_left`, `settings_changed` y `category_shared_changed` llegan con un `id` adicional que NO esta en las tablas de payload de abajo. El cliente debe ignorarlo; los tests lo excluyen al comparar claves (`pg_temp.jkeys` filtra `id`).
+- Estado (2026-12-02): las migraciones 1100, 1200, 1300 y 1400 ya estan APLICADAS en la base real y verificadas con `tests/07..10` (ejecutados con rollback, sin alterar datos).
 - Eventos (nombre del evento Broadcast -> `payload`); `op` = `INSERT | UPDATE | DELETE`:
 
 | Evento | Se emite en | Payload (claves exactas) |
@@ -128,6 +145,7 @@ Las tablas NO se agregan a la publication `supabase_realtime` (verify chequeo 33
 | `member_profile_completed` | UPDATE `profile_completed` false->true | `op:'UPDATE', couple_id, user_id, display_name` |
 | `member_left` (1100) | UPDATE `left_at` NULL -> NO NULL (`leave_couple()`) | `op:'UPDATE', couple_id, user_id, display_name` |
 | `member_joined` (1100, reingreso) | UPDATE `left_at` NO NULL -> NULL (`accept_invitation` reactiva la fila) | `op:'UPDATE', couple_id, user_id, display_name` (el alta nueva sigue siendo `op:'INSERT'`; el nombre es el que ya tenia, no `'Pareja'`) |
+| `settings_changed` (1300) | INSERT/UPDATE de `couple_finance_settings` (`set_finance_settings`); un UPDATE sin cambio de pct ni modo NO emite | `op, couple_id, effective_from, contribution_pct, split_mode, actor_id, actor_name` |
 
   `actor_id` = `auth.uid()` de quien hizo el cambio (si no hay JWT, `created_by`); `actor_name` = su `display_name`. NUNCA viajan: `note`, `created_by`,
   `spent_on`, `month`, ingresos base, `code_hash`/codigo ni nada de otra pareja. El cliente debe ignorar los eventos con `actor_id` = su propio user id
@@ -141,6 +159,7 @@ Las tablas NO se agregan a la publication `supabase_realtime` (verify chequeo 33
     .on('broadcast', { event: 'member_joined' }, ({ payload }) => { /* ... */ })
     .on('broadcast', { event: 'member_profile_completed' }, ({ payload }) => { /* ... */ })
     .on('broadcast', { event: 'member_left' }, ({ payload }) => { /* 1100: si payload.user_id es el propio usuario => removeChannel + ir a /onboarding; si no, refrescar */ })
+    .on('broadcast', { event: 'settings_changed' }, ({ payload }) => { /* 1300: ignorar si payload.actor_id es el propio usuario; si no, avisar "<actor_name> cambio el fondo comun" y releer couple_finance_settings */ })
     .subscribe()
   // al desmontar / cerrar sesion: supabase.removeChannel(ch)
   ```
@@ -186,6 +205,43 @@ Decision de producto: cada persona puede salirse de SU pareja; NO existe "quitar
 - `pct_used` (grupos) es **NULL cuando `planned = 0`** (sin plan no hay porcentaje; no hay division por cero). Con todo en cero es NULL en todas las
   filas; el gasto sin plan se ve en `remaining < 0`. La app debe tratar NULL como "sin plan".
 
+- `v_monthly_shared_paid(couple_id, month, paid_by, shared_total)` (1300): por pareja, mes (dia 1) y pagador (`user_id`), suma de los gastos de categorias con
+  `is_shared = true`. `security_invoker`, solo SELECT para `authenticated`, `shared_total` acotado a 9,999,999,999.99 (sin overflow, como 0800). Un mes/pagador sin
+  gastos compartidos NO tiene fila (la app lo trata como 0). Incluye gastos pagados por quien ya salio (historial; ver abajo).
+
+## Fondo comun y reparto (1300)
+Decision de producto: cada persona aporta un PORCENTAJE de su ingreso EFECTIVO del mes al fondo comun (`aporte_i = ingreso_efectivo_i * pct / 100`; disponible = suma de
+aportes). Los gastos de categorias marcadas COMPARTIDAS se reparten segun un modo por pareja. La BD guarda el ajuste y expone lo pagado; **el balance lo calcula la app**
+(funcion pura en centimos enteros: `debeA = round(S*shareA)`, `debeB = S - debeA`, `balance = pago - debe`; ingresos totales 0 => 50/50). Sin gastos personales ni pagos entre ustedes.
+- Tabla `couple_finance_settings(couple_id, effective_from, contribution_pct numeric(5,2), split_mode, created_by, created_at, updated_at)`, PK `(couple_id, effective_from)`,
+  FK a `couples` (cascade). `effective_from` = dia 1 (CHECK, 2000-01..2100-12). `contribution_pct` 0..100 y no NaN. `split_mode` in `off | 50_50 | proporcional`
+  (`proporcional` = proporcional a los APORTES; con el mismo % equivale a proporcional a ingresos). El % es de la PAREJA (el mismo para los dos).
+  RLS: SELECT solo para miembros ACTIVOS (`is_couple_member`); sin INSERT/UPDATE/DELETE para clientes (ni grants ni politicas); `anon` sin nada.
+- **Valores efectivos para un mes M** (la app debe aplicar esta regla): la fila con mayor `effective_from <= M` (M = `YYYY-MM-01`); **sin fila => 100 y `off`**
+  (un mes anterior a la primera fila tambien vale 100/`off`). Sin cifras precargadas: una pareja nueva no tiene filas.
+- Vigencia: los cambios valen desde el MES ACTUAL (America/Santo_Domingo) hacia adelante. Cada mes tiene su fila (append por mes); la RPC solo escribe la fila del mes
+  actual (calculada en la BD, nunca por fecha del cliente), asi que los meses pasados conservan el ajuste con que se calcularon. Cambios dentro del mismo mes
+  actualizan esa fila; el primer cambio de un mes nuevo crea una fila nueva (hereda lo vigente en el campo que no se envia).
+- `public.set_finance_settings(p_contribution_pct numeric default null, p_split_mode text default null) returns void`: SECURITY DEFINER, `search_path=''`, identidad solo
+  `auth.uid()` (la pareja se deduce de la membresia ACTIVA; no hay `couple_id` en la firma), `revoke ... from public, anon` + `grant execute ... to authenticated`.
+  NULL = "conservar el valor vigente de ese campo" (la app envia ambos; si solo cambia uno, el otro conserva lo que rige hoy; ambos NULL => `nothing_to_change`).
+  Cualquiera de los DOS miembros activos puede llamarla. Un miembro con `profile_completed = false` NO puede (`profile_incomplete`): su % se aplicaria a un ingreso que
+  aun no declaro. Serializa con `couples FOR UPDATE` y revalida la membresia tras el bloqueo. El % se redondea a 2 decimales.
+  Errores (mensaje): `not_authenticated` (28000), `not_in_couple` (P0001; tambien quien ya salio), `profile_incomplete` (P0001), `invalid_contribution_pct`
+  (22023: NaN, Infinity, <0 o >100), `invalid_split_mode` (22023), `nothing_to_change` (22023).
+- `categories.is_shared boolean not null default false`: ninguna categoria nace compartida (ni la plantilla ni las existentes). `authenticated` recibe `update (is_shared)`
+  (los grants por columna son aditivos: `couple_id`, `id`, `monthly_amount`, `created_at` siguen sin UPDATE); la politica `categories_update` (miembro activo de la propia pareja)
+  no cambio. El INSERT de tabla de 0300 ya cubre crear una categoria con `is_shared`.
+- LIMITES: (a) `is_shared` es un valor vigente, NO historico: marcar/desmarcar una categoria cambia `v_monthly_shared_paid` de TODOS los meses (como el plan y el ingreso base,
+  REVISION E3); el modo y el % si son historicos (fila por mes). (b) `v_monthly_shared_paid` incluye lo pagado por quien ya salio (su fila de `couple_members` se conserva);
+  su ingreso, en cambio, desaparece de `v_member_monthly_income` desde el mes de su salida (1100): la app debe decidir como mostrar/omitir el balance de esos meses.
+  (c) Cambiar `is_shared` no emite evento realtime; solo `settings_changed` avisa del aporte y del modo.
+- Contrato del cliente (tiempo real): evento `settings_changed` en `couple:<couple_id>`, payload `{op:'INSERT'|'UPDATE', couple_id, effective_from:'YYYY-MM-DD',
+  contribution_pct:number, split_mode, actor_id, actor_name}`. El emisor tambien lo recibe: ignorar `actor_id` propio; ante el evento releer `couple_finance_settings` (RLS) en
+  vez de fiarse del payload. Un fallo de Realtime no revierte el cambio (WARNING).
+- App (pendiente): regenerar/actualizar `database.types.ts` (tabla, RPC con args opcionales, columna `is_shared`, vista), leer ajustes y `v_monthly_shared_paid`, funcion pura de balance,
+  UI de ajuste y de marcar categorias, suscripcion a `settings_changed`.
+
 ## income_adjustments (0700)
 Ajustes de ingreso de un miembro en un mes: `(id, couple_id, member_id, month, kind, amount, label, note, created_by, created_at, updated_at)`.
 - `month` = primer dia del mes (CHECK). `kind` in `sumar | restar | reemplazar`. `amount numeric(12,2) >= 0`, **sin default** (omitirlo = error).
@@ -201,7 +257,7 @@ Ajustes de ingreso de un miembro en un mes: `(id, couple_id, member_id, month, k
   `monthly_snapshots` sigue siendo el mecanismo de cierre de mes, a cargo de la app.
 
 ## Seguridad
-- RLS activo en las 9 tablas (8 + income_adjustments, 0700); `anon` sin ningun privilegio; politicas separadas SELECT/INSERT/UPDATE/DELETE.
+- RLS activo en las 9 tablas (8 + income_adjustments, 0700) y en `couple_finance_settings` (1300; 29 politicas en total); `anon` sin ningun privilegio; politicas separadas SELECT/INSERT/UPDATE/DELETE.
 - IDOR: politicas por `couple_id` + FKs compuestas `(couple_id, x_id)` que impiden referenciar filas de otra pareja;
   `couple_id` no es actualizable (privilegio de columna); `expenses.created_by` debe ser el usuario.
 - `couples`/`couple_members`/`invitations`: sin INSERT/DELETE directo, solo por RPC. `code_hash` no es legible.

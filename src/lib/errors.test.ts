@@ -35,3 +35,16 @@ describe('dbErrorMessage: pagador que ya salio (1200, auditoria-05)', () => {
     );
   });
 });
+
+describe('rpcErrorMessage: fondo comun y reparto (1300)', () => {
+  it('traduce los errores de set_finance_settings', () => {
+    expect(rpcErrorMessage({ message: 'invalid_contribution_pct' })).toBe('El porcentaje debe estar entre 0 y 100.');
+    expect(rpcErrorMessage({ message: 'invalid_split_mode' })).toContain('Elige cómo repartir');
+    expect(rpcErrorMessage({ message: 'profile_incomplete' })).toContain('Completa tu nombre e ingreso');
+    expect(rpcErrorMessage({ message: 'nothing_to_change' })).toBe('No hay cambios que guardar');
+  });
+
+  it('nunca expone el mensaje crudo de un error desconocido', () => {
+    expect(rpcErrorMessage({ message: 'secreto interno', code: 'XX000' })).toBe('Algo salió mal. Intenta de nuevo.');
+  });
+});

@@ -205,3 +205,184 @@ describe('realtimeMessage', () => {
     expect(msg.endsWith('RD$ 1')).toBe(true);
   });
 });
+
+describe('settings_changed (1300): fondo comun y reparto', () => {
+  const settings = (over: Record<string, unknown> = {}) => ({
+    op: 'UPDATE',
+    couple_id: COUPLE,
+    effective_from: '2026-12-01',
+    contribution_pct: 50,
+    split_mode: 'proporcional',
+    actor_id: PARTNER,
+    actor_name: 'Ana',
+    ...over,
+  });
+
+  it('acepta el payload exacto del trigger y lo normaliza', () => {
+    expect(parseRealtimeEvent('settings_changed', settings(), session)).toEqual({
+      type: 'settings_changed',
+      op: 'UPDATE',
+      pctHundredths: 5000,
+      mode: 'proporcional',
+      actorName: 'Ana',
+    });
+    expect(parseRealtimeEvent('settings_changed', settings({ op: 'INSERT' }), session)).toMatchObject({ op: 'INSERT' });
+  });
+
+  it('acepta la clave `id` que realtime.send agrega a todo payload objeto (verificado en vivo)', () => {
+    const withId = settings({ id: '8f1c1a3e-6a7e-4c5d-9a6b-0e2d3c4b5a69' });
+    expect(parseRealtimeEvent('settings_changed', withId, session)).toMatchObject({
+      type: 'settings_changed',
+      pctHundredths: 5000,
+    });
+    // un `id` que no sea uuid sigue descartando el evento
+    expect(parseRealtimeEvent('settings_changed', settings({ id: 'no-uuid' }), session)).toBeNull();
+  });
+
+  it('contribution_pct puede ser numero o texto numerico, con decimales', () => {
+    expect(parseRealtimeEvent('settings_changed', settings({ contribution_pct: '33.33' }), session)).toMatchObject({
+      pctHundredths: 3333,
+    });
+    expect(parseRealtimeEvent('settings_changed', settings({ contribution_pct: 33.33 }), session)).toMatchObject({
+      pctHundredths: 3333,
+    });
+    expect(parseRealtimeEvent('settings_changed', settings({ contribution_pct: 0 }), session)).toMatchObject({
+      pctHundredths: 0,
+    });
+    expect(parseRealtimeEvent('settings_changed', settings({ contribution_pct: '100.00' }), session)).toMatchObject({
+      pctHundredths: 10000,
+    });
+  });
+
+  it('rechaza pct fuera de rango o no numerico', () => {
+    for (const bad of [101, -1, 'mucho', '', null, '1e2', Number.NaN, '50%']) {
+      expect(parseRealtimeEvent('settings_changed', settings({ contribution_pct: bad }), session), String(bad)).toBeNull();
+    }
+  });
+
+  it('claves exactas: una clave extra, o una que falta, descarta el evento', () => {
+    expect(parseRealtimeEvent('settings_changed', settings({ monthly_income: 99999 }), session)).toBeNull();
+    const without = (key: string) => {
+      const payload: Record<string, unknown> = settings();
+      delete payload[key];
+      return payload;
+    };
+    expect(parseRealtimeEvent('settings_changed', without('split_mode'), session)).toBeNull();
+    expect(parseRealtimeEvent('settings_changed', without('effective_from'), session)).toBeNull();
+    expect(parseRealtimeEvent('settings_changed', without('contribution_pct'), session)).toBeNull();
+  });
+
+  it('effective_from debe ser YYYY-MM-DD; op, modo y uuid validos', () => {
+    for (const bad of ['2026-12', '12/01/2026', '', null, 20261201]) {
+      expect(parseRealtimeEvent('settings_changed', settings({ effective_from: bad }), session)).toBeNull();
+    }
+    expect(parseRealtimeEvent('settings_changed', settings({ op: 'DELETE' }), session)).toBeNull();
+    expect(parseRealtimeEvent('settings_changed', settings({ split_mode: 'mitad' }), session)).toBeNull();
+    expect(parseRealtimeEvent('settings_changed', settings({ couple_id: 'no-uuid' }), session)).toBeNull();
+    expect(parseRealtimeEvent('settings_changed', null, session)).toBeNull();
+    expect(parseRealtimeEvent('settings_changed', 'texto', session)).toBeNull();
+  });
+
+  it('ignora eventos propios y de otra pareja (sin distinguir mayusculas)', () => {
+    expect(parseRealtimeEvent('settings_changed', settings({ actor_id: ME }), session)).toBeNull();
+    expect(parseRealtimeEvent('settings_changed', settings({ actor_id: ME.toUpperCase() }), session)).toBeNull();
+    expect(parseRealtimeEvent('settings_changed', settings({ couple_id: OTHER_COUPLE }), session)).toBeNull();
+    expect(parseRealtimeEvent('settings_changed', settings({ couple_id: COUPLE.toUpperCase() }), session)).not.toBeNull();
+  });
+
+  it('mensaje: "{actor} cambió el fondo común a {pct} % y el reparto a {modo}"', () => {
+    expect(parseMsg('settings_changed', settings())).toBe('Ana cambió el fondo común a 50 % y el reparto a proporcional');
+    expect(parseMsg('settings_changed', settings({ contribution_pct: '33.33', split_mode: '50_50' }))).toBe(
+      'Ana cambió el fondo común a 33.33 % y el reparto a 50-50',
+    );
+    expect(parseMsg('settings_changed', settings({ contribution_pct: 100, split_mode: 'off' }))).toBe(
+      'Ana cambió el fondo común a 100 % y el reparto a apagado',
+    );
+  });
+
+  it('sin nombre del actor usa "Tu pareja" y recorta nombres largos', () => {
+    expect(parseMsg('settings_changed', settings({ actor_name: null, actor_id: null }))).toBe(
+      'Tu pareja cambió el fondo común a 50 % y el reparto a proporcional',
+    );
+    expect(parseMsg('settings_changed', settings({ actor_name: 'x'.repeat(100) }))).toContain('…');
+  });
+
+  it('el evento solo lleva lo necesario (sin ids ni fechas en el resultado)', () => {
+    const json = JSON.stringify(parseRealtimeEvent('settings_changed', settings(), session));
+    expect(json).not.toContain(COUPLE);
+    expect(json).not.toContain(PARTNER);
+    expect(json).not.toContain('2026-12-01');
+  });
+});
+
+describe('category_shared_changed (1400): aviso al marcar/desmarcar compartidas', () => {
+  it('acepta la clave `id` que realtime.send agrega al payload (verificado en vivo)', () => {
+    const base = {
+      op: 'UPDATE',
+      couple_id: COUPLE,
+      shared_count: 1,
+      unshared_count: 0,
+      category: 'Luz',
+      actor_id: PARTNER,
+      actor_name: 'Ana',
+    };
+    const withId = { ...base, id: '8f1c1a3e-6a7e-4c5d-9a6b-0e2d3c4b5a69' };
+    expect(parseRealtimeEvent('category_shared_changed', withId, session)).not.toBeNull();
+    expect(parseRealtimeEvent('category_shared_changed', { ...base, id: 'no-uuid' }, session)).toBeNull();
+  });
+
+  const shared = (over: Record<string, unknown> = {}) => ({
+    op: 'UPDATE',
+    couple_id: COUPLE,
+    shared_count: 1,
+    unshared_count: 0,
+    category: 'Luz',
+    actor_id: PARTNER,
+    actor_name: 'Ana',
+    ...over,
+  });
+
+  it('mensajes: una categoria (marcar / quitar), varias y mezcla', () => {
+    expect(parseMsg('category_shared_changed', shared())).toBe(
+      'Ana marcó Luz como compartida (cambia el balance de todos los meses)',
+    );
+    expect(parseMsg('category_shared_changed', shared({ shared_count: 0, unshared_count: 1 }))).toBe(
+      'Ana quitó Luz de compartidas (cambia el balance de todos los meses)',
+    );
+    expect(parseMsg('category_shared_changed', shared({ shared_count: 3, category: null }))).toBe(
+      'Ana marcó 3 categorías como compartidas (cambia el balance de todos los meses)',
+    );
+    expect(parseMsg('category_shared_changed', shared({ shared_count: 0, unshared_count: 2, category: null }))).toBe(
+      'Ana quitó 2 categorías de compartidas (cambia el balance de todos los meses)',
+    );
+    expect(parseMsg('category_shared_changed', shared({ shared_count: 1, unshared_count: 1, category: null }))).toBe(
+      'Ana cambió qué categorías son compartidas (cambia el balance de todos los meses)',
+    );
+  });
+
+  it('descarta forma invalida: claves extra/ausentes, op, conteos', () => {
+    expect(parseRealtimeEvent('category_shared_changed', { ...shared(), extra: 1 }, session)).toBeNull();
+    const { category: _omit, ...sinCategoria } = shared();
+    void _omit;
+    expect(parseRealtimeEvent('category_shared_changed', sinCategoria, session)).not.toBeNull(); // nullish
+    const { shared_count: _sc, ...sinConteo } = shared();
+    void _sc;
+    expect(parseRealtimeEvent('category_shared_changed', sinConteo, session)).toBeNull();
+    expect(parseRealtimeEvent('category_shared_changed', shared({ op: 'INSERT' }), session)).toBeNull();
+    expect(parseRealtimeEvent('category_shared_changed', shared({ shared_count: 0, unshared_count: 0 }), session)).toBeNull();
+    expect(parseRealtimeEvent('category_shared_changed', shared({ shared_count: -1 }), session)).toBeNull();
+    expect(parseRealtimeEvent('category_shared_changed', shared({ shared_count: 1.5 }), session)).toBeNull();
+    expect(parseRealtimeEvent('category_shared_changed', shared({ shared_count: '1' }), session)).toBeNull();
+  });
+
+  it('ignora eventos propios y de otra pareja', () => {
+    expect(parseRealtimeEvent('category_shared_changed', shared({ actor_id: ME }), session)).toBeNull();
+    expect(parseRealtimeEvent('category_shared_changed', shared({ couple_id: OTHER_COUPLE }), session)).toBeNull();
+  });
+
+  it('textos del payload solo como texto y recortados', () => {
+    const msg = parseMsg('category_shared_changed', shared({ category: '<img src=x onerror=alert(1)>'.repeat(5) }));
+    expect(msg).toContain('…');
+    expect(parseMsg('category_shared_changed', shared({ actor_name: '   ', actor_id: null }))).toMatch(/^Tu pareja marcó/);
+  });
+});

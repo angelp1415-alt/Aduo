@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Nunito } from 'next/font/google';
+import { Nunito, Sora } from 'next/font/google';
 import { ServiceWorkerRegister } from '@/components/pwa/ServiceWorkerRegister';
 import { ThemeScript } from '@/components/theme/ThemeScript';
 import './globals.css';
@@ -12,12 +12,20 @@ const nunito = Nunito({
   variable: '--font-nunito',
 });
 
+// Sora Bold: tipografia del nombre "Aduo" (Brand Kit v1.0). Solo el peso 700, solo para el logotipo.
+const sora = Sora({
+  subsets: ['latin'],
+  weight: ['700'],
+  display: 'swap',
+  variable: '--font-sora',
+});
+
 export const metadata: Metadata = {
-  title: { default: 'Pareja', template: '%s · Pareja' },
+  title: { default: 'Aduo', template: '%s · Aduo' },
   description: 'Disciplina hoy, tranquilidad mañana. Presupuesto y gastos para parejas.',
-  applicationName: 'Pareja',
+  applicationName: 'Aduo',
   manifest: '/manifest.webmanifest',
-  appleWebApp: { capable: true, title: 'Pareja', statusBarStyle: 'default' },
+  appleWebApp: { capable: true, title: 'Aduo', statusBarStyle: 'default' },
   formatDetection: { telephone: false },
   icons: {
     icon: [
@@ -45,7 +53,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="es-DO" className={nunito.variable} suppressHydrationWarning>
+    <html lang="es-DO" className={`${nunito.variable} ${sora.variable}`} suppressHydrationWarning>
       <head>
         <ThemeScript />
       </head>

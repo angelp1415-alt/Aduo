@@ -28,6 +28,8 @@ import {
   type GroupKind,
 } from '@/lib/budget';
 import { todayInRD } from '@/lib/dates';
+import { computeFund, fundDescription, isNeutralSettings, PCT_SCALE } from '@/lib/finance';
+import { loadSettingsForMonth, loadSplitForMonth } from '@/lib/finance-data';
 import { GROUP_ICONS } from '@/lib/icons';
 import { incomesForMonth, monthIso } from '@/lib/income';
 import { formatMoney, toCents } from '@/lib/money';
@@ -35,6 +37,7 @@ import { completedMembers, incomeHeading, leftPartnerText, partnerState, pending
 import { requireMembership } from '@/lib/session';
 import { MOTTO, tipOfDay } from '@/lib/tips';
 import { AlertList } from './AlertList';
+import { BalanceCard } from './BalanceCard';
 import { MonthNav, parseMonthParam } from './presupuesto/MonthNav';
 
 /**
@@ -84,8 +87,28 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const incomes = incomesForMonth(doneMembers, incomeRes.data, monthStr);
   const partner = partnerState(members, user.id, formerMembers);
 
+  // Fondo comun (1300): configuracion vigente EN ESE MES. Sin configurar = 100 % y off (la pantalla queda como siempre).
+  const settings = await loadSettingsForMonth(supabase, coupleId, monthStr);
+  const fund = computeFund(
+    incomes.map((i) => ({ userId: i.userId, displayName: i.displayName, incomeCents: i.effectiveCents })),
+    settings.pctHundredths,
+  );
+  const fundActive = settings.pctHundredths < PCT_SCALE;
+  const myShare = fund.members.find((m) => m.userId === user.id);
+  const splitView = isNeutralSettings(settings)
+    ? null
+    : await loadSplitForMonth(supabase, {
+        coupleId,
+        month: monthStr,
+        settings,
+        incomeRows: incomeRes.data,
+        activeIncomes: incomes,
+        knownMembers: [...members, ...formerMembers],
+      });
+
   const budget = computeBudget({
     incomesCents: incomes.map((i) => i.effectiveCents),
+    availableCents: fund.poolCents,
     groups: groupsRes.data.map((g) => ({ id: g.id, name: g.name, kind: g.kind as GroupKind, sortOrder: g.sort_order })),
     categories: categoriesRes.data.map((c) => ({
       id: c.id,
@@ -138,6 +161,19 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               </li>
             ))}
           </ul>
+          {fundActive ? (
+            <div className="mt-3 grid gap-1 rounded-md bg-surface px-3 py-2">
+              <p className="text-[13px] font-semibold text-muted">
+                Disponible para gastos ({fundDescription(settings.pctHundredths)}){' '}
+                <Money cents={totals.availableCents} className="text-lg font-extrabold text-ink" />
+              </p>
+              {myShare ? (
+                <p className="text-[13px] font-semibold text-muted">
+                  Para ti: <Money cents={myShare.keptCents} className="font-extrabold text-ink" />
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           {needsIncome && totals.planCents === 0 ? null : surplus >= 0 ? (
             <>
               <p className="mt-4 text-[17px]">
@@ -148,7 +184,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           ) : (
             <>
               <p className="mt-4 text-[17px] font-bold text-danger">
-                Te pasas <Money cents={-surplus} className="text-4xl font-extrabold leading-none" /> del ingreso
+                Te pasas <Money cents={-surplus} className="text-4xl font-extrabold leading-none" /> del {fundActive ? 'disponible' : 'ingreso'}
               </p>
               <p className="mt-1 text-muted">Revisa el presupuesto o los gastos del mes.</p>
             </>
@@ -209,6 +245,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               </span>
             </p>
           </section>
+        ) : null}
+
+        {splitView ? (
+          <BalanceCard view={splitView} monthLabel={monthLabel(month)} planHref={`/presupuesto?mes=${monthParam}`} />
         ) : null}
 
         <AlertList alerts={alerts} monthKey={monthParam} />

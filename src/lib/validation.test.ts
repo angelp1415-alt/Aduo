@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   categorySchema,
+  financeSettingsSchema,
+  setCategorySharedSchema,
+  setGroupSharedSchema,
   createCoupleSchema,
   incomeAdjustmentSchema,
   joinCoupleSchema,
   moneyField,
   profileSchema,
   monthFirstField,
+  updateCategorySchema,
   updateIncomeSchema,
 } from './validation';
 
@@ -141,5 +145,85 @@ describe('profileSchema (perfil obligatorio de quien se une)', () => {
   it('ignora user_id/couple_id enviados en el formulario (no existen en el esquema)', () => {
     const r = profileSchema.safeParse({ displayName: 'Luis', income: '1', user_id: 'x', couple_id: 'y' });
     expect(r.data).toEqual({ displayName: 'Luis', income: 100 });
+  });
+});
+
+describe('financeSettingsSchema (1300)', () => {
+  it('convierte el porcentaje a centesimas y valida el modo', () => {
+    expect(financeSettingsSchema.safeParse({ contributionPct: '33,33', splitMode: 'proporcional' }).data).toEqual({
+      contributionPct: 3333,
+      splitMode: 'proporcional',
+    });
+    expect(financeSettingsSchema.safeParse({ contributionPct: '0', splitMode: 'off' }).data?.contributionPct).toBe(0);
+    expect(financeSettingsSchema.safeParse({ contributionPct: '100', splitMode: '50_50' }).success).toBe(true);
+  });
+
+  it('rechaza porcentaje invalido o modo desconocido, con mensaje por campo', () => {
+    for (const pct of ['', '101', '-5', 'abc', '10.123']) {
+      const r = financeSettingsSchema.safeParse({ contributionPct: pct, splitMode: 'off' });
+      expect(r.success, pct).toBe(false);
+    }
+    const bad = financeSettingsSchema.safeParse({ contributionPct: '50', splitMode: 'mitad' });
+    expect(bad.success).toBe(false);
+    expect(financeSettingsSchema.safeParse({ splitMode: 'off' }).success).toBe(false);
+    expect(financeSettingsSchema.safeParse(null).success).toBe(false);
+  });
+
+  it('ignora claves extra (couple_id, mes) en lugar de usarlas', () => {
+    const r = financeSettingsSchema.safeParse({ contributionPct: '50', splitMode: 'off', couple_id: 'x', month: '2020-01-01' });
+    expect(r.success).toBe(true);
+    expect(r.data).not.toHaveProperty('couple_id');
+    expect(r.data).not.toHaveProperty('month');
+    expect(Object.keys(r.data ?? {}).every((k) => k in financeSettingsSchema.shape)).toBe(true);
+  });
+
+  it('auditoria-06: valores previos opcionales; invalidos se ignoran (no rompen el guardado)', () => {
+    const ok = financeSettingsSchema.safeParse({
+      contributionPct: '40',
+      splitMode: 'off',
+      prevContributionPct: '33,33',
+      prevSplitMode: '50_50',
+    });
+    expect(ok.data?.prevContributionPct).toBe(3333);
+    expect(ok.data?.prevSplitMode).toBe('50_50');
+    const junk = financeSettingsSchema.safeParse({
+      contributionPct: '40',
+      splitMode: 'off',
+      prevContributionPct: '999',
+      prevSplitMode: 'mitad',
+    });
+    expect(junk.success).toBe(true);
+    expect(junk.data?.prevContributionPct).toBeUndefined();
+    expect(junk.data?.prevSplitMode).toBeUndefined();
+  });
+});
+
+describe('updateCategorySchema: isSharedPrev (auditoria-06)', () => {
+  const base = { id: '11111111-1111-4111-8111-111111111111', name: 'Luz', planned: '100', frequency: 'mensual' };
+  it('lleva el valor con que se abrio el formulario; ausente = false', () => {
+    expect(updateCategorySchema.safeParse({ ...base, isSharedPrev: 'true' }).data?.isSharedPrev).toBe(true);
+    expect(updateCategorySchema.safeParse({ ...base, isSharedPrev: 'false' }).data?.isSharedPrev).toBe(false);
+    expect(updateCategorySchema.safeParse(base).data?.isSharedPrev).toBe(false);
+  });
+});
+
+describe('categorySchema: isShared (1300)', () => {
+  const base = { name: 'Luz', planned: '100', frequency: 'mensual' };
+  it('on/true => true; ausente u otro valor => false', () => {
+    expect(categorySchema.safeParse({ ...base, isShared: 'on' }).data?.isShared).toBe(true);
+    expect(categorySchema.safeParse({ ...base, isShared: 'true' }).data?.isShared).toBe(true);
+    expect(categorySchema.safeParse(base).data?.isShared).toBe(false);
+    expect(categorySchema.safeParse({ ...base, isShared: 'false' }).data?.isShared).toBe(false);
+  });
+});
+
+describe('setCategorySharedSchema / setGroupSharedSchema (1300)', () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  it('exigen uuid y booleano', () => {
+    expect(setCategorySharedSchema.safeParse({ id, isShared: true }).success).toBe(true);
+    expect(setCategorySharedSchema.safeParse({ id: 'x', isShared: true }).success).toBe(false);
+    expect(setCategorySharedSchema.safeParse({ id, isShared: 'true' }).success).toBe(false);
+    expect(setGroupSharedSchema.safeParse({ groupId: id, isShared: false }).success).toBe(true);
+    expect(setGroupSharedSchema.safeParse({ groupId: '', isShared: false }).success).toBe(false);
   });
 });

@@ -7,6 +7,8 @@ import {
   monthIso,
   type AdjustmentKind,
 } from '@/lib/income';
+import { computeFund, fundDescription, PCT_SCALE } from '@/lib/finance';
+import { loadSettingsForMonth } from '@/lib/finance-data';
 import { toCents } from '@/lib/money';
 import { completedMembers } from '@/lib/profile';
 import { requireMembership } from '@/lib/session';
@@ -38,7 +40,7 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
     supabase.from('budget_groups').select('id, name, kind, sort_order').eq('couple_id', coupleId),
     supabase
       .from('categories')
-      .select('id, group_id, name, planned_amount, frequency, is_active, sort_order')
+      .select('id, group_id, name, planned_amount, frequency, is_active, is_shared, sort_order')
       .eq('couple_id', coupleId),
     supabase
       .from('expenses')
@@ -87,8 +89,16 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
   // Solo perfiles completos: el miembro pendiente (nombre provisional "Pareja") no es un ingreso real.
   const incomes = incomesForMonth(completedMembers(members), incomeRes.data, monthStr);
 
+  // Fondo comun (1300): el disponible para gastos de ESE mes. Sin configurar (100 %) todo queda como siempre.
+  const settings = await loadSettingsForMonth(supabase, coupleId, monthStr);
+  const fund = computeFund(
+    incomes.map((i) => ({ userId: i.userId, displayName: i.displayName, incomeCents: i.effectiveCents })),
+    settings.pctHundredths,
+  );
+
   const budget = computeBudget({
     incomesCents: incomes.map((i) => i.effectiveCents),
+    availableCents: fund.poolCents,
     groups: groupsRes.data.map((g) => ({ id: g.id, name: g.name, kind: g.kind as GroupKind, sortOrder: g.sort_order })),
     categories: categoriesRes.data.map((c) => ({
       id: c.id,
@@ -97,6 +107,7 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
       plannedCents: toCents(c.planned_amount),
       frequency: c.frequency,
       isActive: c.is_active,
+      isShared: c.is_shared,
       sortOrder: c.sort_order,
     })),
     spentByCategory,
@@ -130,6 +141,11 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
       />
       <BudgetView
         budget={budget}
+        fund={
+          settings.pctHundredths < PCT_SCALE
+            ? { description: fundDescription(settings.pctHundredths), incomeCents: fund.incomeCents }
+            : null
+        }
         income={{
           month: monthStr,
           monthLabel: monthLabel(month),

@@ -7,7 +7,13 @@
 begin;
 
 -- Helper (solo esta transaccion): claves de un jsonb, ordenadas, separadas por coma.
+-- jkeys IGNORA `id`: realtime.send de Supabase agrega un `id` (uuid) a los payloads objeto que no lo traen.
+-- jkeys_all NO ignora nada: se usa en expense / income_adjustment, cuyo payload trae `id` propio (el del trigger).
 create function pg_temp.jkeys(j jsonb) returns text
+language sql immutable as $$
+  select string_agg(k, ',' order by k collate "C") from jsonb_object_keys(j) k where k <> 'id'
+$$;
+create function pg_temp.jkeys_all(j jsonb) returns text
 language sql immutable as $$
   select string_agg(k, ',' order by k collate "C") from jsonb_object_keys(j) k
 $$;
@@ -49,8 +55,8 @@ begin
   alter table _bf add column p boolean not null default true;
   alter table _bf alter column p set default false;
   insert into _bf (id) values (2);
-  assert (select p from _bf where id = 1) is true, 'backfill: fila previa en true';
-  assert (select p from _bf where id = 2) is false, 'alta nueva en false';
+  assert (select _bf.p from _bf where _bf.id = 1) is true, 'backfill: fila previa en true';
+  assert (select _bf.p from _bf where _bf.id = 2) is false, 'alta nueva en false';
 
   assert has_column_privilege('authenticated', 'public.couple_members', 'profile_completed', 'UPDATE'), 'falta UPDATE profile_completed';
   assert has_column_privilege('authenticated', 'public.couple_members', 'display_name', 'UPDATE'), 'falta UPDATE display_name';
@@ -118,7 +124,13 @@ begin
   ok := false;
   begin perform public.accept_invitation(v_code2); exception when others then ok := sqlerrm = 'too_many_attempts'; end;
   assert ok, 'tras 5 fallos: too_many_attempts';
+  -- Bajo RLS X ve 0 filas de P2 (aislamiento); "no entro" se comprueba como duenio.
+  assert (select count(*) from public.couple_members where couple_id = couple2) = 0, 'RLS: X no ve la pareja ajena';
+  reset role;
   assert (select count(*) from public.couple_members where couple_id = couple2) = 1, 'X no entro a P2';
+  assert not exists (select 1 from public.couple_members where user_id = x), 'X no tiene fila de miembro';
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', x, 'role', 'authenticated')::text, true);
 
   ---------------------------------------------------------------- 3) un miembro no edita a su pareja ni cambia couple_id/user_id
   perform set_config('request.jwt.claims', json_build_object('sub', b, 'role', 'authenticated')::text, true);
@@ -229,13 +241,13 @@ begin
   assert (select count(*) from realtime.messages where topic = t2) = 1, 'P2: un solo mensaje';
 
   ---------------------------------------------------------------- 6) payload MINIMO (claves exactas) y sin datos extra
-  assert (select pg_temp.jkeys(payload) from realtime.messages
+  assert (select pg_temp.jkeys_all(payload) from realtime.messages
            where topic = t1 and event = 'expense' and payload->>'op' = 'INSERT' and (payload->>'id')::uuid = e1)
          = 'actor_id,actor_name,amount,category,category_id,couple_id,id,op', 'claves exactas de expense';
-  assert (select pg_temp.jkeys(payload) from realtime.messages
+  assert (select pg_temp.jkeys_all(payload) from realtime.messages
            where topic = t1 and event = 'expense' and payload->>'op' = 'DELETE')
          = 'actor_id,actor_name,amount,category,category_id,couple_id,id,op', 'claves exactas de expense DELETE';
-  assert (select pg_temp.jkeys(payload) from realtime.messages where topic = t1 and event = 'income_adjustment' limit 1)
+  assert (select pg_temp.jkeys_all(payload) from realtime.messages where topic = t1 and event = 'income_adjustment' limit 1)
          = 'actor_id,actor_name,amount,couple_id,id,kind,label,member_id,op', 'claves exactas de income_adjustment';
   assert (select pg_temp.jkeys(payload) from realtime.messages where topic = t1 and event = 'member_joined')
          = 'couple_id,display_name,op,user_id', 'claves exactas de member_joined';

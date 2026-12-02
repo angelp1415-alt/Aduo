@@ -6,6 +6,7 @@ import { Field, FormError } from '@/components/ui/Field';
 import { Select, type SelectOption } from '@/components/ui/Select';
 import { Sheet } from '@/components/ui/Sheet';
 import { SubmitButton } from '@/components/ui/SubmitButton';
+import { Toggle } from '@/components/ui/Toggle';
 import type { ActionState } from '@/lib/action-state';
 import { monthlyAmount, type BudgetCategory, type Frequency } from '@/lib/budget';
 import { appAlert, appConfirm, appToast } from '@/lib/dialogs';
@@ -106,7 +107,11 @@ export function CategorySheet({
       >
         <FormError message={state.error} />
         {editing ? (
-          <input type="hidden" name="id" value={editing.id} />
+          <>
+            <input type="hidden" name="id" value={editing.id} />
+            {/* Valor con que se abrio: la accion solo escribe is_shared si la persona lo cambio aqui. */}
+            <input type="hidden" name="isSharedPrev" value={editing.isShared === true ? 'true' : 'false'} />
+          </>
         ) : (
           <Select
             id="cat-group"
@@ -152,6 +157,13 @@ export function CategorySheet({
           value={frequency}
           onChange={(v) => setFrequency(v === 'anual' ? 'anual' : 'mensual')}
           error={errors.frequency}
+        />
+        <Toggle
+          id="cat-shared"
+          name="isShared"
+          label="Compartida"
+          defaultChecked={editing?.isShared === true}
+          hint="Gasto que pagan entre los dos y se reparte. Aplica a todos los meses, también los pasados: no es histórico."
         />
         <SubmitButton>{editing ? 'Guardar cambios' : 'Agregar categoría'}</SubmitButton>
         {editing ? (

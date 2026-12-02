@@ -35,17 +35,20 @@ src/
       presupuesto/              # Presupuesto completo (page server + BudgetView/Sheets cliente + actions);
                                 # IncomeSection (Ingresos del mes), IncomeSheet (ingreso base), AdjustmentSheet (ajustes)
       pareja/invitar/           # genera y muestra el código UNA vez (create_invitation)
-      ajustes/                  # Ajustes (1100): "Tu pareja" + "Zona de cuidado" (Salir de la pareja): page, LeaveCoupleButton, actions.ts
+      ajustes/                  # Ajustes (1100): "Tu pareja" + "Fondo común y reparto" (1300: FinanceSettingsForm) + "Zona de cuidado" (Salir de la pareja): page, LeaveCoupleButton, actions.ts
+      BalanceCard.tsx           # Dashboard (1300): tarjeta "Balance del mes" (solo modo != off y 2 miembros)
     instalar/                   # guía PWA iOS/Android + selector de tema (pública, con AppShell)
   components/
     layout/  AppShell, BottomNav (4 destinos + FAB), PageHeader/PageMain, LogoutButton
     ui/      Field/FormError, SubmitButton, Sheet (<dialog>), Select (Tom Select), Money, ProgressBar,
-             StatusBadge, CategoryIcon
+             StatusBadge, CategoryIcon, Toggle (interruptor role=switch)
     theme/   ThemeScript (anti-parpadeo), ThemeToggle (Sistema/Claro/Oscuro)
     pwa/     ServiceWorkerRegister
   lib/
     budget.ts      # lógica pura de totales/prorrateo/estado (testeada)  ← reutilizar en el dashboard
     income.ts      # ingreso efectivo por persona y mes, meses a congelar, copiar ajustes, historial (testeada)
+    finance.ts     # 1300: fondo común (aporte %), disponible, reparto de gastos compartidos y balance; aritmética ENTERA con BigInt (testeada)
+    finance-data.ts # 1300: lecturas de couple_finance_settings y v_monthly_shared_paid + loadSplitForMonth (server-only)
     money.ts       # centavos enteros, parseMoney, formatMoney "RD$ 73,000", aria-labels
     validation.ts  # esquemas zod compartidos cliente/servidor
     errors.ts      # mensajes en español para errores RPC/Auth/SQLSTATE (nunca mostrar el error crudo)
@@ -258,3 +261,56 @@ Requiere 1100 aplicada y dos navegadores (A y B) con cuentas distintas en la mis
 - Historial de ingresos de Presupuesto: usa la vista `v_member_monthly_income`; los meses anteriores a la salida de A siguen mostrando su nombre e ingreso. No se filtró ni se marcó "(ya no está)" ahí.
 - El perfil de reingreso detecta "reingreso" por nombre distinto de "Pareja"; una señal explícita en BD sería más robusta.
 - Si en edición el gasto tiene pagador que salió y se elige otro activo, el exmiembro no se puede volver a elegir (la opción queda deshabilitada).
+
+## Fondo común y reparto de gastos compartidos (migración 1300)
+
+Lógica pura y testeada: `src/lib/finance.ts` (+ `finance.test.ts`); lecturas en `src/lib/finance-data.ts`; integración en `budget.ts` (`availableCents`), `realtime/events.ts` (`settings_changed`) y `validation.ts` (`financeSettingsSchema`, `setCategorySharedSchema`, `setGroupSharedSchema`). Esquema (fuente de verdad): `supabase/migrations/20261202001300_finance_settings_and_shared_split.sql`.
+
+### Datos
+- `couple_finance_settings` (una fila por mes, `effective_from` = día 1): **solo SELECT** para el cliente. Se escribe con `rpc('set_finance_settings', { p_contribution_pct?, p_split_mode? })`: identidad por `auth.uid()` (nunca se manda `couple_id`), el mes lo calcula la BD (America/Santo_Domingo), NULL conserva el valor vigente de ese campo. La Server Action `saveFinanceSettingsAction` (`ajustes/actions.ts`) valida con zod, compara con lo vigente y manda **solo los campos que cambiaron**; sin cambios no llama a la RPC ("No hay cambios que guardar"); tras la RPC relee la tabla.
+- **Valor efectivo de un mes M** (`settingsForMonth`): la fila con mayor `effective_from <= M`; sin fila (o mes anterior a la primera) => **100 % y 'off'**. El Dashboard y Presupuesto usan la configuración **del mes que se está viendo** (selector de mes), así los meses anteriores no cambian al cambiar el ajuste.
+- `categories.is_shared` (boolean, defecto false) y la vista `v_monthly_shared_paid(couple_id, month, paid_by, shared_total)`.
+
+### Fórmulas (todo en centavos, BigInt en los productos: 1e12 centavos × 10 000 supera 2^53)
+- Porcentaje en **centésimas** de punto (33.33 % = 3333).
+- `aporte_i = round_half_up(ingreso_efectivo_i × pct / 100)`; **disponible para gastos = Σ aportes** (miembros activos con perfil completo; el mismo % para los dos).
+- `computeBudget` recibe `availableCents`; "Quedan" = disponible − Σ max(planeado, real) (`projectedSurplusCents`), el sobrante del plan = disponible − plan. Sin `availableCents` (fondo al 100 %) es el ingreso completo: **la UI no cambia** con la configuración vacía/por defecto (100 % y 'off').
+- Reparto (solo con modo ≠ off y **exactamente 2** miembros con perfil completo ese mes): `S` = gastos compartidos pagados por esos dos; `share_A = 1/2` (50_50) o `aporte_A / Σ aportes` (proporcional; Σ = 0 => 50/50). `debeA = round_half_up(S × share_A)`, `debeB = S − debeA` (A = menor `user_id`: orden estable, el centavo impar cae en A), `balance_i = pagó_i − debe_i`; el de balance negativo le debe al otro `|balance|`. **Invariantes**: `debeA + debeB = S` y `balanceA + balanceB = 0` (sin cambios de centavos).
+- Ejemplos probados en `finance.test.ts`: A 40 000 / B 33 000, S = 19 800 (A pagó 17 000, B 2 800): 50/50 => 9 900 c/u y B le debe 7 100.00 a A; proporcional => 10 849.32 / 8 950.68 y B le debe 6 150.68. 40 000 + 30 000 al 50 % => disponible 35 000; proporcional 57.14 % / 42.86 %; S = 10 000 => 5 714.29 / 4 285.71.
+
+### Pantallas
+- **Dashboard**: con aporte < 100 % el héroe añade "Disponible para gastos (50 % de sus ingresos)" y "Para ti: X" (tu ingreso efectivo − tu aporte; la parte de tu pareja NO se muestra). Con modo ≠ off y 2 miembros aparece la tarjeta **Balance del mes** (`BalanceCard`): total compartido, lo que pagó cada uno, lo que le toca (y %), y "{A} le debe RD$ X a {B}" o "Están a mano". Gasto compartido pagado por alguien que ya no está: línea aparte, **no entra al balance**.
+- **Presupuesto**: con aporte < 100 % el resumen muestra "Disponible" en lugar de "Ingreso" y el sobrante usa el disponible. Cada categoría tiene el interruptor **Compartida** (alta y edición, `Toggle`) y la etiqueta visible "Compartida" en la lista; cada grupo tiene la acción masiva "Marcar todo el grupo como compartido / Quitar lo compartido" con confirmación. Las acciones (`setCategorySharedAction`, `setGroupSharedAction`, y `create/updateCategoryAction`) actualizan solo `is_shared`, filtrando por el `couple_id` de la sesión (más RLS). La acción masiva toca solo categorías **activas**.
+- **Ajustes > Fondo común y reparto**: porcentaje (0-100, hasta 2 decimales; muestra lo vigente, o 100 con "Aún no lo configuraron: cuentan el 100 % de los ingresos"), modo (radios: Apagado / 50-50 / Proporcional), vista previa en vivo (ingresos → aportes → disponible y % de reparto) y confirmación SweetAlert2 ("Esto vale desde {mes} en adelante; los meses anteriores no cambian. Tu pareja recibirá un aviso."). Con perfil pendiente se muestra un aviso en vez del formulario (la RPC también responde `profile_incomplete`).
+- **Tiempo real**: evento `settings_changed` (zod con claves exactas; `contribution_pct` número o texto numérico; `effective_from` YYYY-MM-DD). El propio evento se ignora; el otro ve "{actor} cambió el fondo común a {pct} % y el reparto a {modo}" y se refresca (`router.refresh` con el debounce de siempre). Cambiar `is_shared` **no** emite evento: la otra persona lo ve al refrescar.
+
+### Miembros del cálculo de un mes
+- **Reparto**: los que aparecen en `v_member_monthly_income` ese mes (activos entonces; quien salió desaparece desde el mes de su salida) con perfil completo (`monthMembersFromView`). Si la vista no trae filas de ese mes (mes sin gastos ni ajustes que no es el actual) se usan los activos de hoy. Distinto de 2 => no hay balance.
+- **Disponible/aportes en pantalla**: los miembros activos con perfil completo, como el resto del ingreso de las pantallas (sin cambios para el caso normal de 2 activos).
+
+### Límites conocidos (decisiones de producto, documentadas)
+1. **`is_shared` NO es histórico**: marcar o desmarcar una categoría cambia el balance de **todos los meses**, también los pasados (igual que el plan y el ingreso base). Solo el aporte % y el modo son históricos (fila por mes). Para congelar el pasado haría falta guardar la marca en cada gasto o cerrar el mes en `monthly_snapshots`.
+2. **Sin pagos entre ustedes** ni gastos personales en esta versión: el balance es informativo; no se registra que alguien "saldó".
+3. **Ex-miembros**: `v_monthly_shared_paid` incluye lo que pagó quien ya salió. Esa parte se muestra aparte ("pagado por alguien que ya no está") y **no entra al balance** (el balance usa solo lo pagado por los dos miembros del mes, así siempre suma cero).
+4. El cambio de ajuste vale **desde el mes actual**; no hay forma de cambiar un mes pasado (la RPC no lo permite).
+5. Quien tiene el perfil pendiente no puede cambiar el ajuste (`profile_incomplete`).
+
+### Comprobación manual con dos sesiones (pendiente: NO probado contra Supabase real)
+Requiere 1300 aplicada y dos navegadores (A y B) con cuentas distintas, ambos con perfil completo, ingresos cargados (p. ej. 40 000 y 30 000) y al menos un par de categorías con gastos.
+1. **Cambiar % y modo**: A abre Ajustes > Fondo común y reparto; ve 100 con la nota "Aún no lo configuraron". Escribe 50 y elige Proporcional: la vista previa muestra aportes 20 000 / 15 000, disponible 35 000 y 57.14 % / 42.86 %. Guarda y confirma el diálogo. En B aparece el aviso "A cambió el fondo común a 50 % y el reparto a proporcional" y, sin recargar, el Dashboard de B muestra "Disponible para gastos (50 % de sus ingresos)", "Para ti" y el "Quedan" calculado sobre el disponible. A no recibe aviso propio.
+2. **Sin cambios**: A pulsa Guardar sin tocar nada: "No hay cambios que guardar", sin aviso para B.
+3. **Marcar categorías compartidas**: en Presupuesto, A abre una categoría, activa "Compartida", guarda: aparece la etiqueta "Compartida" en la lista. B no recibe aviso, pero al refrescar ve la etiqueta. Probar también "Marcar todo el grupo como compartido" (confirmación con el aviso de que afecta a todos los meses) y "Quitar lo compartido".
+4. **Balance**: con gastos en categorías compartidas pagados por A y por B, el Dashboard de ambos muestra "Balance del mes" con total compartido, lo que pagó cada uno, lo que le toca (%) y "X le debe RD$ Y a Z" (o "Están a mano"). Cambiar a 50-50 y verificar que cada uno debe la mitad y los números cuadran con el ejemplo (debeA + debeB = total).
+5. **Mes anterior no cambia**: con el selector de mes, ir a un mes anterior al cambio: el héroe y el balance usan 100 % y modo apagado (sin tarjeta). Volver al mes actual y comprobar que sigue el ajuste nuevo.
+6. **Perfil pendiente**: una tercera cuenta que se une por código y aún no completa el perfil no llega a Ajustes (la va a /onboarding/perfil); si se llamara a la acción directamente, la BD responde `profile_incomplete` ("Completa tu nombre e ingreso antes de cambiar el fondo común"). Con ambos perfiles completos no hay aviso.
+7. **Porcentaje inválido**: probar vacío, 101, -5, 12.345 y "abc": el formulario muestra el error inline y no abre la confirmación; la vista previa pide un porcentaje válido. 0 y 100 son válidos; 33,33 (coma) se acepta.
+8. **Gasto pagado por quien salió**: A sale de la pareja; B ve en el balance del mes una línea aparte con lo que pagó A y ese monto no entra al balance (con un solo miembro activo no hay tarjeta de balance en los meses actuales).
+9. **Accesibilidad**: navegar el formulario solo con teclado (radios con flechas, foco visible), lector de pantalla anuncia la vista previa (aria-live) y el interruptor "Compartida" como interruptor; zonas táctiles >= 44 px; probar en modo oscuro.
+
+### Pendiente para Fury (1300, cliente)
+- **Interpretación de S**: el balance usa solo lo pagado por los **dos miembros del mes** (si no, el balance no sumaría cero); lo pagado por ex-miembros se informa aparte. Confirmar que es lo deseado.
+- **Acción masiva de grupo**: toca solo categorías **activas** (las inactivas están ocultas y tocarlas alteraría meses pasados sin aviso). Confirmar.
+- **Interruptor en la lista**: la lista de cada grupo muestra la etiqueta "Compartida" y la acción masiva; el interruptor individual está en la hoja de edición (no un interruptor por fila, para no anidar controles dentro del botón de fila). Confirmar si se quiere uno por fila.
+- **Miembros del mes**: el reparto usa los de `v_member_monthly_income` de ese mes, pero el disponible/ingresos de pantalla siguen usando los activos de hoy; en un mes pasado de alguien que ya salió ambos conjuntos pueden diferir. La vista tampoco filtra por fecha de ingreso (`joined_at`): quien entró este mes aparece en meses anteriores con actividad.
+- `couple_finance_settings` solo se escribe desde la RPC, pero la app asume que el mes de la BD y `currentMonth()` (zona America/Santo_Domingo) coinciden; en el cambio de mes puede haber una diferencia de milisegundos.
+- Sin pruebas de integración contra Supabase real (RLS, grants por columna de `is_shared`, evento `settings_changed`): ver "Comprobación manual".

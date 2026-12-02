@@ -1,9 +1,14 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { BadgeCheck, Hourglass, ShieldAlert, UserMinus, UserPlus, Users } from 'lucide-react';
+import { BadgeCheck, Hourglass, PiggyBank, ShieldAlert, UserMinus, UserPlus, Users } from 'lucide-react';
 import { PageHeader, PageMain } from '@/components/layout/PageHeader';
-import { memberLabel } from '@/lib/profile';
+import { currentMonth, monthLabel } from '@/lib/budget';
+import { pctInputValue } from '@/lib/finance';
+import { loadSettingsForMonth } from '@/lib/finance-data';
+import { incomesForMonth, monthIso } from '@/lib/income';
+import { completedMembers, memberLabel } from '@/lib/profile';
 import { requireMembership } from '@/lib/session';
+import { FinanceSettingsForm } from './FinanceSettingsForm';
 import { LeaveCoupleButton } from './LeaveCoupleButton';
 
 export const metadata: Metadata = { title: 'Ajustes' };
@@ -13,7 +18,26 @@ export const metadata: Metadata = { title: 'Ajustes' };
  * "Tu pareja" lista SOLO a los miembros activos con su estado; quien salio aparece aparte, solo para dar contexto.
  */
 export default async function SettingsPage() {
-  const { coupleName, members, formerMembers, user } = await requireMembership();
+  const { supabase, coupleId, coupleName, members, formerMembers, user, profileCompleted } = await requireMembership();
+
+  // Fondo comun (1300): lo que rige HOY y los ingresos del mes en curso (los mismos que ya ve la pareja en Presupuesto).
+  const month = currentMonth();
+  const monthStr = monthIso(month);
+  const [settings, incomeRes] = await Promise.all([
+    loadSettingsForMonth(supabase, coupleId, monthStr),
+    supabase
+      .from('v_member_monthly_income')
+      .select('month, member_id, display_name, base_income, replace_amount, added, subtracted, effective_income')
+      .eq('couple_id', coupleId)
+      .eq('month', monthStr),
+  ]);
+  if (incomeRes.error) throw new Error('No se pudieron cargar los ingresos');
+  const incomes = incomesForMonth(completedMembers(members), incomeRes.data, monthStr).map((i) => ({
+    userId: i.userId,
+    displayName: i.displayName,
+    isMe: i.userId === user.id,
+    incomeCents: i.effectiveCents,
+  }));
 
   return (
     <>
@@ -71,6 +95,35 @@ export default async function SettingsPage() {
               Invitar a tu pareja
             </Link>
           ) : null}
+        </section>
+
+        <section className="card grid gap-3" aria-labelledby="h-fondo" id="fondo-comun">
+          <div className="flex items-center gap-3">
+            <span className="icon-box" aria-hidden="true">
+              <PiggyBank size={24} />
+            </span>
+            <h2 id="h-fondo">Fondo común y reparto</h2>
+          </div>
+          <p className="text-muted">
+            Cada uno aporta un porcentaje de su ingreso del mes; la suma es el disponible para gastos. Además pueden
+            repartir los gastos de las categorías compartidas.
+          </p>
+          {profileCompleted ? (
+            <FinanceSettingsForm
+              // Remonta el formulario si la configuracion cambia (p. ej. tu pareja la cambia y la pantalla se refresca).
+              key={`${settings.pctHundredths}-${settings.mode}`}
+              monthLabel={monthLabel(month)}
+              initialPct={pctInputValue(settings.pctHundredths)}
+              initialMode={settings.mode}
+              neverConfigured={settings.isDefault}
+              incomes={incomes}
+            />
+          ) : (
+            <p className="flex items-start gap-2 rounded-md bg-warn-soft px-3 py-3 font-semibold" role="status">
+              <Hourglass size={22} className="mt-0.5 flex-none text-warn" aria-hidden="true" />
+              Completa tu nombre e ingreso para poder cambiar el fondo común.
+            </p>
+          )}
         </section>
 
         <section className="card grid gap-3" aria-labelledby="h-cuidado">

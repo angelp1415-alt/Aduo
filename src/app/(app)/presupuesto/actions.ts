@@ -18,6 +18,8 @@ import {
   formToObject,
   incomeAdjustmentSchema,
   monthFirstField,
+  setCategorySharedSchema,
+  setGroupSharedSchema,
   updateCategorySchema,
   updateIncomeAdjustmentSchema,
   updateIncomeSchema,
@@ -25,7 +27,7 @@ import {
 } from '@/lib/validation';
 
 export type IncomeField = 'displayName' | 'income';
-export type CategoryField = 'id' | 'groupId' | 'name' | 'planned' | 'frequency';
+export type CategoryField = 'id' | 'groupId' | 'name' | 'planned' | 'frequency' | 'isShared';
 
 /**
  * Todas las acciones revalidan en servidor (zod) y filtran por couple_id del usuario
@@ -218,12 +220,15 @@ export async function updateCategoryAction(
   if (!parsed.success) return { fieldErrors: fieldErrors<CategoryField>(parsed.error) };
 
   const { supabase, coupleId } = await requireMembership();
+  // is_shared SOLO si la persona lo cambio en este formulario (ver updateCategorySchema.isSharedPrev).
+  const sharedChanged = parsed.data.isShared !== parsed.data.isSharedPrev;
   const { data, error } = await supabase
     .from('categories')
     .update({
       name: parsed.data.name,
       planned_amount: fromCents(parsed.data.planned),
       frequency: parsed.data.frequency,
+      ...(sharedChanged ? { is_shared: parsed.data.isShared } : {}),
     })
     .eq('id', parsed.data.id)
     .eq('couple_id', coupleId)
@@ -269,6 +274,7 @@ export async function createCategoryAction(
     name: parsed.data.name,
     planned_amount: fromCents(parsed.data.planned),
     frequency: parsed.data.frequency,
+    is_shared: parsed.data.isShared,
     sort_order: Math.min((last?.sort_order ?? 0) + 1, 32_767),
   });
   if (error) {
@@ -311,4 +317,60 @@ export async function deleteCategoryAction(id: string): Promise<ActionState> {
 
   revalidatePath('/', 'layout');
   return { ok: true, message: 'Categoría eliminada' };
+}
+
+/* ------------------------------------------------------------------ Categorias compartidas (1300) */
+
+/**
+ * Marca/desmarca UNA categoria como compartida. Actualiza SOLO is_shared, filtrando por la pareja de la sesion (y RLS).
+ * OJO: is_shared es un valor vigente, NO historico: cambia el calculo de TODOS los meses. Sin evento realtime (la otra
+ * persona lo ve al refrescar).
+ */
+export async function setCategorySharedAction(id: string, isShared: boolean): Promise<ActionState> {
+  const parsed = setCategorySharedSchema.safeParse({ id, isShared });
+  if (!parsed.success) return { error: 'Categoría no válida.' };
+
+  const { supabase, coupleId } = await requireMembership();
+  const { data, error } = await supabase
+    .from('categories')
+    .update({ is_shared: parsed.data.isShared })
+    .eq('id', parsed.data.id)
+    .eq('couple_id', coupleId)
+    .select('id');
+  if (error) return { error: dbErrorMessage(error) };
+  if (!data || data.length === 0) return { error: 'No encontramos esa categoría.' };
+
+  revalidatePath('/', 'layout');
+  return { ok: true, message: parsed.data.isShared ? 'Categoría compartida' : 'Categoría ya no es compartida' };
+}
+
+/**
+ * Marca/desmarca TODAS las categorias ACTIVAS de un grupo (las que se ven en la lista). Solo is_shared; filtra por la
+ * pareja de la sesion. Las categorias desactivadas no se tocan (no se ven y cambiarlas alteraria meses pasados sin aviso).
+ */
+export async function setGroupSharedAction(groupId: string, isShared: boolean): Promise<ActionState> {
+  const parsed = setGroupSharedSchema.safeParse({ groupId, isShared });
+  if (!parsed.success) return { error: 'Grupo no válido.' };
+
+  const { supabase, coupleId } = await requireMembership();
+  const { data, error } = await supabase
+    .from('categories')
+    .update({ is_shared: parsed.data.isShared })
+    .eq('group_id', parsed.data.groupId)
+    .eq('couple_id', coupleId)
+    .eq('is_active', true)
+    .select('id');
+  if (error) return { error: dbErrorMessage(error) };
+  if (!data || data.length === 0) return { error: 'No encontramos categorías en ese grupo.' };
+
+  revalidatePath('/', 'layout');
+  const n = data.length;
+  const message = parsed.data.isShared
+    ? n === 1
+      ? '1 categoría marcada como compartida'
+      : `${n} categorías marcadas como compartidas`
+    : n === 1
+      ? '1 categoría ya no es compartida'
+      : `${n} categorías ya no son compartidas`;
+  return { ok: true, message };
 }

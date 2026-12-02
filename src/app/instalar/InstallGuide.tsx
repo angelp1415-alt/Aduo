@@ -83,7 +83,7 @@ export function InstallGuide() {
     await installEvent.prompt();
     const choice = await installEvent.userChoice;
     setInstallEvent(null);
-    if (choice.outcome === 'accepted') await appToast('Instalando Pareja');
+    if (choice.outcome === 'accepted') await appToast('Instalando Aduo');
   };
 
   const copyLink = async () => {

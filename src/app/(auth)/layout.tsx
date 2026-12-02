@@ -1,4 +1,4 @@
-import { HeartHandshake } from 'lucide-react';
+import { AduoLogo } from '@/components/brand/AduoMark';
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -9,11 +9,8 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         paddingBottom: 'calc(env(safe-area-inset-bottom) + 24px)',
       }}
     >
-      <div className="mb-6 flex items-center gap-3">
-        <span className="icon-box h-12 w-12" aria-hidden="true">
-          <HeartHandshake size={28} />
-        </span>
-        <span className="text-xl font-extrabold">Pareja</span>
+      <div className="mb-6 flex items-center">
+        <AduoLogo />
       </div>
       <main id="main" className="grid gap-4">
         {children}

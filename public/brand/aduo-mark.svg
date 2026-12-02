@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 2 81 78" width="81" height="78" role="img" aria-label="Aduo">
+  <!-- Marca Aduo (version para fondos claros). Redibujada del Brand Kit v1.0 (Figma): hay que reemplazarla por el SVG original exportado cuando exista. -->
+  <path d="M9 73 L43 9 L76 73" fill="none" stroke="#231F54" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M41 46 A13 13 0 0 0 41 72 Z" fill="#FF6B57"/>
+  <path d="M43 46 A13 13 0 0 1 43 72 Z" fill="#FFB84D"/>
+</svg>

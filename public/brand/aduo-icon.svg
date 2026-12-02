@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Aduo">
+  <!-- Icono de la app: indigo Aduo #231F54 con la marca centrada (≈56 % del ancho). Redibujado del Brand Kit v1.0 (Figma). -->
+  <rect width="512" height="512" rx="112" fill="#231F54"/>
+  <g transform="translate(256 256) scale(3.54) translate(-42.5 -41)">
+    <path d="M9 73 L43 9 L76 73" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M41 46 A13 13 0 0 0 41 72 Z" fill="#FF6B57"/>
+    <path d="M43 46 A13 13 0 0 1 43 72 Z" fill="#FFB84D"/>
+  </g>
+</svg>

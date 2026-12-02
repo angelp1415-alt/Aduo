@@ -217,3 +217,35 @@ describe('meses', () => {
     expect(monthLabel(new Date(2026, 10, 1))).toBe('Noviembre 2026');
   });
 });
+
+describe('computeBudget con fondo comun (availableCents, 1300)', () => {
+  const plan = [cat('g-fijo', 'Apartamento', 20000), cat('g-var', 'Alimentación', 10000)];
+
+  it('sin availableCents el disponible es todo el ingreso (nada cambia con el fondo al 100 %)', () => {
+    const b = computeBudget({ incomesCents: [4_000_000, 3_000_000], groups, categories: plan });
+    expect(b.totals.incomeCents).toBe(7_000_000);
+    expect(b.totals.availableCents).toBe(7_000_000);
+    expect(b.totals.surplusCents).toBe(4_000_000);
+  });
+
+  it('con availableCents el sobrante y overIncome usan el disponible, no el ingreso', () => {
+    // 40,000 + 30,000 al 50 % => 35,000 disponibles; plan 30,000 => sobran 5,000.
+    const b = computeBudget({ incomesCents: [4_000_000, 3_000_000], availableCents: 3_500_000, groups, categories: plan });
+    expect(b.totals.incomeCents).toBe(7_000_000);
+    expect(b.totals.availableCents).toBe(3_500_000);
+    expect(b.totals.surplusCents).toBe(500_000);
+    expect(b.totals.overIncome).toBe(false);
+  });
+
+  it('disponible menor que el plan => te pasas (overIncome)', () => {
+    const b = computeBudget({ incomesCents: [4_000_000, 3_000_000], availableCents: 2_000_000, groups, categories: plan });
+    expect(b.totals.surplusCents).toBe(-1_000_000);
+    expect(b.totals.overIncome).toBe(true);
+  });
+
+  it('disponible 0 (pct 0) sin NaN ni Infinity', () => {
+    const b = computeBudget({ incomesCents: [4_000_000], availableCents: 0, groups, categories: plan });
+    expect(b.totals.surplusCents).toBe(-3_000_000);
+    expect(Number.isFinite(b.totals.surplusCents)).toBe(true);
+  });
+});

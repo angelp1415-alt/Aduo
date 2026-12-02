@@ -11,7 +11,7 @@ begin;
 -- Helper (solo esta transaccion): claves de un jsonb, ordenadas, separadas por coma.
 create function pg_temp.jkeys(j jsonb) returns text
 language sql immutable as $$
-  select string_agg(k, ',' order by k collate "C") from jsonb_object_keys(j) k
+  select string_agg(k, ',' order by k collate "C") from jsonb_object_keys(j) k where k <> 'id'  -- Supabase realtime.send agrega `id` (uuid) a los payloads objeto
 $$;
 
 do $$

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isValidIsoDate } from './dates';
+import { parsePctInput } from './finance';
 import { parseMoney } from './money';
 import { isReservedName } from './profile';
 
@@ -117,14 +118,28 @@ export const updateIncomeSchema = z.object({
   income: moneyField({ positive: false, emptyAsZero: true }),
 });
 
+/** Casilla/interruptor de un formulario: llega "on"/"true" si esta activo y no llega nada si no (FormData). */
+export const checkboxField = z
+  .string()
+  .optional()
+  .transform((v) => v === 'on' || v === 'true');
+
 export const categorySchema = z.object({
   name: trimmed(1, 60, 'El nombre'),
+  /** 1300: categoria de gasto compartido (valor vigente, NO historico). */
+  isShared: checkboxField,
   // 0 es valido: la plantilla nace en cero y la persona la completa. Vacio = 0.
   planned: moneyField({ positive: false, emptyAsZero: true }),
   frequency: frequencyField,
 });
 
-export const updateCategorySchema = categorySchema.extend({ id: uuidField });
+/**
+ * Edicion: `isSharedPrev` = el valor de is_shared con que se ABRIO el formulario (campo oculto). La accion solo escribe
+ * is_shared si la persona lo cambio (isShared !== isSharedPrev): editar el nombre o el plan con una pantalla vieja no debe
+ * desmarcar/marcar en silencio una categoria que tu pareja cambio mientras tanto (is_shared reescribe el balance de TODOS
+ * los meses). Ausente (cliente viejo) = false: solo se escribe si llega marcada.
+ */
+export const updateCategorySchema = categorySchema.extend({ id: uuidField, isSharedPrev: checkboxField });
 export const createCategorySchema = categorySchema.extend({ groupId: uuidField });
 
 /* ------------------------------------------------------------------ Ajustes de ingreso */
@@ -214,3 +229,42 @@ export const expenseSchema = (today: string) =>
   });
 
 export const updateExpenseSchema = (today: string) => expenseSchema(today).extend({ id: uuidField });
+
+/* ------------------------------------------------------------------ Fondo comun y reparto (1300) */
+
+/**
+ * Ajuste de la pareja: aporte % (0..100, hasta 2 decimales; centesimas enteras) y modo de reparto. Sin couple_id ni
+ * mes: la identidad sale de la sesion y la BD calcula el mes (America/Santo_Domingo).
+ */
+export const financeSettingsSchema = z.object({
+  contributionPct: z.string({ error: 'Escribe un porcentaje' }).transform((value, ctx) => {
+    const parsed = parsePctInput(value);
+    if (!parsed.ok) {
+      ctx.addIssue({ code: 'custom', message: parsed.error });
+      return z.NEVER;
+    }
+    return parsed.hundredths;
+  }),
+  // Mismos valores que SPLIT_MODES y que el CHECK de la BD.
+  splitMode: z.enum(['off', '50_50', 'proporcional'], { error: 'Elige cómo repartir' }),
+  /**
+   * Valores con que se ABRIO el formulario (opcionales). La accion solo envia un campo si la persona lo cambio respecto
+   * de estos: con una pantalla vieja no se revierte en silencio lo que tu pareja cambio mientras tanto. Un valor previo
+   * ausente o invalido se ignora (se compara solo con lo vigente).
+   */
+  prevContributionPct: z
+    .string()
+    .optional()
+    .transform((value) => {
+      if (value === undefined) return undefined;
+      const parsed = parsePctInput(value);
+      return parsed.ok ? parsed.hundredths : undefined;
+    }),
+  prevSplitMode: z.enum(['off', '50_50', 'proporcional']).optional().catch(undefined),
+});
+
+/** Marcar/desmarcar UNA categoria como compartida. */
+export const setCategorySharedSchema = z.object({ id: uuidField, isShared: z.boolean({ error: 'Valor no válido' }) });
+
+/** Marcar/desmarcar TODAS las categorias activas de un grupo. */
+export const setGroupSharedSchema = z.object({ groupId: uuidField, isShared: z.boolean({ error: 'Valor no válido' }) });

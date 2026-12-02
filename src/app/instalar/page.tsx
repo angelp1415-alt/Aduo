@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: 'Instalar' };
 export default function InstallPage() {
   return (
     <>
-      <PageHeader title="Instala Pareja en tu teléfono" />
+      <PageHeader title="Instala Aduo en tu teléfono" />
       <PageMain>
         <p className="text-muted">Ábrela como una app, sin barra del navegador, y anota gastos en segundos.</p>
         <InstallGuide />

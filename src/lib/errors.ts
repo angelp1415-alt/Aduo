@@ -11,6 +11,10 @@ const RPC_MESSAGES: Record<string, string> = {
   couple_full: 'Esta pareja ya tiene sus dos miembros.',
   invalid_ttl: 'Duración de invitación no válida.',
   invalid_or_expired_invitation: 'El código no es válido o ya expiró. Pide uno nuevo.',
+  invalid_contribution_pct: 'El porcentaje debe estar entre 0 y 100.',
+  invalid_split_mode: 'Elige cómo repartir: apagado, 50 y 50 o proporcional.',
+  profile_incomplete: 'Completa tu nombre e ingreso antes de cambiar el fondo común.',
+  nothing_to_change: 'No hay cambios que guardar',
   too_many_attempts: 'Demasiados intentos con códigos incorrectos. Espera 15 minutos e inténtalo de nuevo.',
 };
 

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { Receipt, UserCheck, UserMinus, UserPlus, Wallet, X, type LucideIcon } from 'lucide-react';
+import { PiggyBank, Receipt, Scale, UserCheck, UserMinus, UserPlus, Wallet, X, type LucideIcon } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { LEFT_REDIRECT_PATH } from '@/lib/leave-couple';
 import {
@@ -31,6 +31,8 @@ const ICONS: Record<RealtimeEvent['type'], LucideIcon> = {
   member_joined: UserPlus,
   member_profile_completed: UserCheck,
   member_left: UserMinus,
+  settings_changed: PiggyBank,
+  category_shared_changed: Scale,
 };
 
 interface Toast {

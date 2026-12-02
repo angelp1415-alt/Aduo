@@ -166,3 +166,22 @@ describe('tipOfDay', () => {
     expect(seen.size).toBe(TIPS.length);
   });
 });
+
+describe('projectedSurplusCents con fondo comun (1300)', () => {
+  it('"Quedan" = disponible - suma de max(planeado, real)', () => {
+    const cats = [
+      { id: 'c1', groupId: 'g1', name: 'Renta', plannedCents: 1_000_000, frequency: 'mensual' as const, isActive: true, sortOrder: 1 },
+      { id: 'c2', groupId: 'g1', name: 'Comida', plannedCents: 500_000, frequency: 'mensual' as const, isActive: true, sortOrder: 2 },
+    ];
+    const grp = [{ id: 'g1', name: 'Fijos', kind: 'fijo' as const, sortOrder: 1 }];
+    // Disponible 35,000; Renta al plan (10,000); Comida se paso (planeado 5,000, real 6,000) => comprometido 16,000.
+    const b = computeBudget({
+      incomesCents: [4_000_000, 3_000_000],
+      availableCents: 3_500_000,
+      groups: grp,
+      categories: cats,
+      spentByCategory: { c2: 600_000 },
+    });
+    expect(projectedSurplusCents(b)).toBe(3_500_000 - 1_600_000);
+  });
+});

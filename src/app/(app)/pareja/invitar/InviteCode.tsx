@@ -36,11 +36,11 @@ export function InviteCode() {
     if (!navigator.share) return link ? copyLink(link) : copyCode(code);
     try {
       if (link) {
-        await navigator.share({ title: 'Pareja', text: 'Únete a nuestro presupuesto en Pareja:', url: link });
+        await navigator.share({ title: 'Aduo', text: 'Únete a nuestro presupuesto en Aduo:', url: link });
       } else {
         await navigator.share({
-          title: 'Pareja',
-          text: `Únete a nuestro presupuesto en Pareja con el código ${pretty(code)}`,
+          title: 'Aduo',
+          text: `Únete a nuestro presupuesto en Aduo con el código ${pretty(code)}`,
         });
       }
     } catch (e) {
