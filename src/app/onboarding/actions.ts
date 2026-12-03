@@ -5,6 +5,7 @@ import type { ActionState } from '@/lib/action-state';
 import { rpcErrorMessage } from '@/lib/errors';
 import { fromCents } from '@/lib/money';
 import { getRequestLocale } from '@/lib/money-server';
+import { PERSONAL_COUPLE_NAME } from '@/lib/personal';
 import { PROFILE_PATH } from '@/lib/profile';
 import { getUser } from '@/lib/session';
 import { createCoupleSchema, fieldErrors, formToObject, joinCoupleSchema } from '@/lib/validation';
@@ -16,7 +17,20 @@ export async function createCoupleAction(
   _prev: ActionState<CreateField>,
   form: FormData,
 ): Promise<ActionState<CreateField>> {
+  return createCouple(form, false);
+}
+
+/** Modo Personal: misma RPC, una pareja de un solo miembro con nombre interno fijo; entra directo al inicio. */
+export async function createPersonalAction(
+  _prev: ActionState<CreateField>,
+  form: FormData,
+): Promise<ActionState<CreateField>> {
+  return createCouple(form, true);
+}
+
+async function createCouple(form: FormData, personal: boolean): Promise<ActionState<CreateField>> {
   const raw = formToObject(form);
+  if (personal) raw.coupleName = PERSONAL_COUPLE_NAME;
   const values = {
     coupleName: raw.coupleName ?? '',
     displayName: raw.displayName ?? '',
@@ -43,7 +57,7 @@ export async function createCoupleAction(
     if (error.message === 'already_in_couple') redirect('/');
     return { error: rpcErrorMessage(error), values };
   }
-  redirect('/pareja/invitar?nuevo=1');
+  redirect(personal ? '/' : '/pareja/invitar?nuevo=1');
 }
 
 export async function joinCoupleAction(_prev: ActionState<JoinField>, form: FormData): Promise<ActionState<JoinField>> {

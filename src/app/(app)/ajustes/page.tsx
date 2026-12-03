@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: 'Ajustes' };
  * "Tu pareja" lista SOLO a los miembros activos con su estado; quien salio aparece aparte, solo para dar contexto.
  */
 export default async function SettingsPage() {
-  const { supabase, coupleId, coupleName, couple, members, formerMembers, user, profileCompleted } = await requireMembership();
+  const { supabase, coupleId, coupleName, couple, members, formerMembers, user, profileCompleted, isPersonal } = await requireMembership();
   const money = await getMoneyFormat();
 
   // Fondo comun (1300): lo que rige HOY y los ingresos del mes en curso (los mismos que ya ve la pareja en Presupuesto).
@@ -44,14 +44,14 @@ export default async function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Ajustes" subtitle={coupleName} />
+      <PageHeader title="Ajustes" subtitle={isPersonal ? 'Personal' : coupleName} />
       <PageMain>
         <section className="card grid gap-3" aria-labelledby="h-pareja">
           <div className="flex items-center gap-3">
             <span className="icon-box" aria-hidden="true">
               <Users size={24} />
             </span>
-            <h2 id="h-pareja">Tu pareja</h2>
+            <h2 id="h-pareja">{isPersonal ? 'Tu cuenta' : 'Tu pareja'}</h2>
           </div>
           <ul className="grid">
             {members.map((m) => {
@@ -95,11 +95,12 @@ export default async function SettingsPage() {
           {members.length < 2 ? (
             <Link href="/pareja/invitar" className="btn btn-ghost justify-self-start">
               <UserPlus size={20} aria-hidden="true" />
-              Invitar a tu pareja
+              {isPersonal ? 'Compartir con mi pareja' : 'Invitar a tu pareja'}
             </Link>
           ) : null}
         </section>
 
+        {isPersonal && settings.isDefault ? null : (
         <section className="card grid gap-3" aria-labelledby="h-fondo" id="fondo-comun">
           <div className="flex items-center gap-3">
             <span className="icon-box" aria-hidden="true">
@@ -128,6 +129,7 @@ export default async function SettingsPage() {
             </p>
           )}
         </section>
+        )}
 
         <section className="card grid gap-3" aria-labelledby="h-moneda">
           <div className="flex items-center gap-3">
@@ -145,11 +147,12 @@ export default async function SettingsPage() {
             </div>
           </dl>
           <p className="text-[13px] font-semibold text-muted">
-            Se eligió al crear la pareja y no se puede cambiar después. Las cifras se muestran con los separadores
+            Se eligió al empezar y no se puede cambiar después. Las cifras se muestran con los separadores
             del idioma de tu navegador.
           </p>
         </section>
 
+        {isPersonal ? null : (
         <section className="card grid gap-3" aria-labelledby="h-cuidado">
           <div className="flex items-center gap-3">
             <span className="icon-box" aria-hidden="true">
@@ -163,6 +166,7 @@ export default async function SettingsPage() {
           </p>
           <LeaveCoupleButton activeMemberCount={members.length} />
         </section>
+        )}
 
         <Link href="/" className="btn btn-ghost justify-self-center">
           Volver al inicio

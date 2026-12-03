@@ -3,6 +3,7 @@
 import { useId, useState } from 'react';
 import { CircleAlert, LoaderCircle } from 'lucide-react';
 import { useMoney } from '@/components/money/MoneyProvider';
+import { usePersonal } from '@/components/personal/PersonalProvider';
 import { FormError } from '@/components/ui/Field';
 import { Select } from '@/components/ui/Select';
 import { Sheet } from '@/components/ui/Sheet';
@@ -30,6 +31,7 @@ export function EditExpenseSheet({
 }) {
   const ids = useId();
   const money = useMoney();
+  const personal = usePersonal();
   const [amount, setAmount] = useState(money.input(expense.amountCents));
   const [categoryId, setCategoryId] = useState(expense.categoryId);
   const [paidBy, setPaidBy] = useState(expense.paidBy);
@@ -106,6 +108,7 @@ export function EditExpenseSheet({
           error={errors.categoryId}
         />
 
+        {personal ? null : (
         <div>
           <div className="label" id={`${ids}-q`}>
             Quién pagó
@@ -126,6 +129,7 @@ export function EditExpenseSheet({
           </div>
           {errors.paidBy ? <p className="field-error">{errors.paidBy}</p> : null}
         </div>
+        )}
 
         <div>
           <label className="label" htmlFor={`${ids}-fecha`}>

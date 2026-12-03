@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { AppShell } from '@/components/layout/AppShell';
 import { MoneyProvider } from '@/components/money/MoneyProvider';
+import { PersonalProvider } from '@/components/personal/PersonalProvider';
 import { RealtimeProvider } from '@/components/realtime/RealtimeProvider';
 import { getMoneySettings } from '@/lib/money-server';
 import { profileRedirect } from '@/lib/profile';
@@ -18,16 +19,18 @@ import { requireMembership } from '@/lib/session';
  * todo componente cliente formatee igual que el servidor.
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { coupleId, user, profileCompleted } = await requireMembership();
+  const { coupleId, user, profileCompleted, isPersonal } = await requireMembership();
   const to = profileRedirect(profileCompleted, 'app');
   if (to) redirect(to);
   const { currency, locale, timeZone } = await getMoneySettings();
   return (
     <MoneyProvider currency={currency} locale={locale} timeZone={timeZone}>
-      <AppShell>
-        {children}
-        <RealtimeProvider coupleId={coupleId} userId={user.id} />
-      </AppShell>
+      <PersonalProvider isPersonal={isPersonal}>
+        <AppShell>
+          {children}
+          <RealtimeProvider coupleId={coupleId} userId={user.id} />
+        </AppShell>
+      </PersonalProvider>
     </MoneyProvider>
   );
 }

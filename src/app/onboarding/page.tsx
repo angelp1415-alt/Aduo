@@ -73,7 +73,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
       </span>
       <div>
         <h1>Empecemos</h1>
-        <p className="text-muted">Crea el presupuesto de su pareja o únete con el código que te compartieron.</p>
+        <p className="text-muted">Usa Aduo tú solo/a, crea el presupuesto de tu pareja o únete con el código que te compartieron.</p>
       </div>
       <main id="main" className="grid gap-4">
         {leftNotice ? (

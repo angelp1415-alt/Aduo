@@ -1,6 +1,7 @@
 'use client';
 
 import { useMoney } from '@/components/money/MoneyProvider';
+import { usePersonal } from '@/components/personal/PersonalProvider';
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import { CalendarRange, ChevronDown, ClipboardList, OctagonAlert, Plus, Users } from 'lucide-react';
@@ -172,6 +173,7 @@ function SummaryBar({
 function GroupAccordion({ group, onEdit }: { group: BudgetGroup; onEdit: (c: BudgetCategory) => void }) {
   const Icon = GROUP_ICONS[group.kind];
   const visible = group.categories.filter((c) => c.isActive);
+  const personal = usePersonal();
   const allShared = visible.length > 0 && visible.every((c) => c.isShared === true);
   const [busy, startTransition] = useTransition();
 
@@ -237,6 +239,7 @@ function GroupAccordion({ group, onEdit }: { group: BudgetGroup; onEdit: (c: Bud
               </li>
             ))}
           </ul>
+          {personal ? null : (
           <div className="border-t border-border px-4 py-2">
             <button
               type="button"
@@ -249,6 +252,7 @@ function GroupAccordion({ group, onEdit }: { group: BudgetGroup; onEdit: (c: Bud
               {allShared ? 'Quitar lo compartido de todo el grupo' : 'Marcar todo el grupo como compartido'}
             </button>
           </div>
+          )}
         </>
       )}
     </details>
@@ -257,6 +261,7 @@ function GroupAccordion({ group, onEdit }: { group: BudgetGroup; onEdit: (c: Bud
 
 function CategoryRow({ category: c, onEdit }: { category: BudgetCategory; onEdit: () => void }) {
   const money = useMoney();
+  const personal = usePersonal();
   return (
     <button
       type="button"
@@ -272,7 +277,7 @@ function CategoryRow({ category: c, onEdit }: { category: BudgetCategory; onEdit
           <div className="flex items-baseline justify-between gap-2">
             <strong className="flex min-w-0 items-center gap-1.5">
               <span className="truncate">{c.name}</span>
-              {c.isShared ? (
+              {c.isShared && !personal ? (
                 <span className="tag flex-none" title="Gasto compartido: entra en el reparto entre los dos">
                   <Users size={14} aria-hidden="true" />
                   Compartida

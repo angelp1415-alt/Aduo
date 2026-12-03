@@ -1,6 +1,7 @@
 'use client';
 
 import { useMoney } from '@/components/money/MoneyProvider';
+import { usePersonal } from '@/components/personal/PersonalProvider';
 import { useActionState, useEffect, useState, useTransition } from 'react';
 import { CalendarRange, Trash2 } from 'lucide-react';
 import { Field, FormError } from '@/components/ui/Field';
@@ -38,6 +39,7 @@ export function CategorySheet({
   onClose: () => void;
 }) {
   const money = useMoney();
+  const personal = usePersonal();
   const editing = target.mode === 'edit' ? target.category : null;
   const [state, action] = useActionState<ActionState<CategoryField>, FormData>(
     editing ? updateCategoryAction : createCategoryAction,
@@ -159,6 +161,7 @@ export function CategorySheet({
           onChange={(v) => setFrequency(v === 'anual' ? 'anual' : 'mensual')}
           error={errors.frequency}
         />
+        {personal ? null : (
         <Toggle
           id="cat-shared"
           name="isShared"
@@ -166,6 +169,7 @@ export function CategorySheet({
           defaultChecked={editing?.isShared === true}
           hint="Gasto que pagan entre los dos y se reparte. Aplica a todos los meses, también los pasados: no es histórico."
         />
+        )}
         <SubmitButton>{editing ? 'Guardar cambios' : 'Agregar categoría'}</SubmitButton>
         {editing ? (
           <button type="button" className="btn btn-ghost text-danger" onClick={onDelete} disabled={deleting}>

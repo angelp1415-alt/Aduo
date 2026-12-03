@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PERSONAL_COUPLE_NAME } from './personal';
 import {
   categorySchema,
   financeSettingsSchema,
@@ -241,6 +242,12 @@ describe('createCoupleSchema: moneda y zona horaria (1500)', () => {
     const paths = r.error?.issues.map((i) => i.path[0]) ?? [];
     expect(paths).toContain('currency');
     expect(paths).not.toContain('timeZone');
+  });
+
+  it('modo Personal: el nombre interno fijo es valido y solo se piden nombre, moneda e ingreso', () => {
+    const r = createCoupleSchema('es-DO').safeParse({ coupleName: PERSONAL_COUPLE_NAME, displayName: 'Ana', currency: 'DOP', income: '' });
+    expect(r.success).toBe(true);
+    expect(r.data?.coupleName).toBe('Mis finanzas');
   });
 
   it('sin zona (vacia o ausente) usa la de Santo Domingo', () => {

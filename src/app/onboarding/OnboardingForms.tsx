@@ -1,7 +1,7 @@
 'use client';
 
 import { useActionState, useEffect, useMemo, useRef, useState } from 'react';
-import { Globe, KeyRound, Plus } from 'lucide-react';
+import { Globe, KeyRound, Plus, User } from 'lucide-react';
 import { Field, FormError } from '@/components/ui/Field';
 import { Select, type SelectOption } from '@/components/ui/Select';
 import { SubmitButton } from '@/components/ui/SubmitButton';
@@ -9,10 +9,11 @@ import type { ActionState } from '@/lib/action-state';
 import { suggestTimeZone } from '@/lib/currency';
 import { appConfirm } from '@/lib/dialogs';
 import { makeMoneyFormat } from '@/lib/money';
+import { PERSONAL_COUPLE_NAME } from '@/lib/personal';
 import { createCoupleSchema, fieldErrors, formToObject } from '@/lib/validation';
-import { createCoupleAction, joinCoupleAction } from './actions';
+import { createCoupleAction, createPersonalAction, joinCoupleAction } from './actions';
 
-type Mode = 'crear' | 'unirme';
+type Mode = 'crear' | 'unirme' | 'personal';
 
 /** Datos de moneda y zona calculados en el servidor (onboarding/page.tsx). */
 export interface CoupleLocaleOptions {
@@ -32,12 +33,16 @@ export function OnboardingForms({ initialMode = 'crear', where }: { initialMode?
           <Plus size={20} aria-hidden="true" />
           Crear pareja
         </button>
+        <button type="button" aria-pressed={mode === 'personal'} onClick={() => setMode('personal')}>
+          <User size={20} aria-hidden="true" />
+          Personal
+        </button>
         <button type="button" aria-pressed={mode === 'unirme'} onClick={() => setMode('unirme')}>
           <KeyRound size={20} aria-hidden="true" />
           Tengo un código
         </button>
       </div>
-      {mode === 'crear' ? <CreateForm where={where} /> : <JoinForm />}
+      {mode === 'unirme' ? <JoinForm /> : <CreateForm key={mode} where={where} personal={mode === 'personal'} />}
     </div>
   );
 }
@@ -49,8 +54,11 @@ type CreateField = 'coupleName' | 'displayName' | 'currency' | 'timeZone' | 'inc
  * navegador). La zona horaria NO se pregunta: se detecta del dispositivo (campo oculto) y, si no se puede, el servidor
  * usa la de Santo Domingo. Quien se une hereda ambas.
  */
-function CreateForm({ where }: { where: CoupleLocaleOptions }) {
-  const [state, action] = useActionState<ActionState<CreateField>, FormData>(createCoupleAction, {});
+function CreateForm({ where, personal }: { where: CoupleLocaleOptions; personal: boolean }) {
+  const [state, action] = useActionState<ActionState<CreateField>, FormData>(
+    personal ? createPersonalAction : createCoupleAction,
+    {},
+  );
   const [currency, setCurrency] = useState(where.suggestedCurrency ?? '');
   const [timeZone, setTimeZone] = useState('');
   const [clientErrors, setClientErrors] = useState<Partial<Record<CreateField, string>>>({});
@@ -87,7 +95,10 @@ function CreateForm({ where }: { where: CoupleLocaleOptions }) {
     }
     event.preventDefault();
     const form = event.currentTarget;
-    const parsed = createCoupleSchema(where.locale).safeParse(formToObject(new FormData(form)));
+    const parsed = createCoupleSchema(where.locale).safeParse({
+      ...formToObject(new FormData(form)),
+      ...(personal ? { coupleName: PERSONAL_COUPLE_NAME } : {}),
+    });
     if (!parsed.success) {
       setClientErrors(fieldErrors<CreateField>(parsed.error));
       return;
@@ -96,7 +107,7 @@ function CreateForm({ where }: { where: CoupleLocaleOptions }) {
     const ok = await appConfirm(
       '¿Confirmas la moneda?',
       `Moneda: ${currencyLabel}. La moneda no se puede cambiar después.`,
-      { confirmText: 'Sí, crear pareja', cancelText: 'Revisar' },
+      { confirmText: personal ? 'Sí, empezar' : 'Sí, crear pareja', cancelText: 'Revisar' },
     );
     if (!ok) return;
     confirmed.current = true;
@@ -107,19 +118,21 @@ function CreateForm({ where }: { where: CoupleLocaleOptions }) {
 
   return (
     <form action={action} onSubmit={onSubmit} className="card grid gap-4" noValidate aria-labelledby="h-crear">
-      <h2 id="h-crear">Crear nuestra pareja</h2>
+      <h2 id="h-crear">{personal ? 'Usar Aduo yo solo/a' : 'Crear nuestra pareja'}</h2>
       <FormError message={state.error} />
-      <Field
-        id="coupleName"
-        name="coupleName"
-        label="Nombre de la pareja"
-        placeholder="Escribe el nombre de la pareja"
-        maxLength={80}
-        required
-        defaultValue={state.values?.coupleName}
-        hint="Obligatorio. Lo ven los dos."
-        error={errors.coupleName}
-      />
+      {personal ? null : (
+        <Field
+          id="coupleName"
+          name="coupleName"
+          label="Nombre de la pareja"
+          placeholder="Escribe el nombre de la pareja"
+          maxLength={80}
+          required
+          defaultValue={state.values?.coupleName}
+          hint="Obligatorio. Lo ven los dos."
+          error={errors.coupleName}
+        />
+      )}
       <Field
         id="displayName"
         name="displayName"
@@ -134,7 +147,7 @@ function CreateForm({ where }: { where: CoupleLocaleOptions }) {
       <Select
         id="currency"
         name="currency"
-        label="Moneda de la pareja"
+        label={personal ? 'Moneda' : 'Moneda de la pareja'}
         options={currencyOptions}
         value={currency}
         onChange={setCurrency}
@@ -145,7 +158,7 @@ function CreateForm({ where }: { where: CoupleLocaleOptions }) {
       <p className="flex items-start gap-2 rounded-md bg-warn-soft px-3 py-3 text-[13px] font-semibold" role="note">
         <Globe size={20} className="mt-0.5 flex-none text-warn" aria-hidden="true" />
         <span>
-          La moneda no se puede cambiar después. Elige la que usan los dos para sus gastos.
+          La moneda no se puede cambiar después.{personal ? '' : ' Elige la que usan los dos para sus gastos.'}
         </span>
       </p>
       <Field
@@ -160,9 +173,9 @@ function CreateForm({ where }: { where: CoupleLocaleOptions }) {
         error={errors.income}
       />
       <p className="text-[13px] font-semibold text-muted">
-        Creamos las categorías (Fijos, Variables e Hijo(a)) con todos los montos en {zero}: ustedes escriben cada cifra.
+        Creamos las categorías (Fijos, Variables e Hijo(a)) con todos los montos en {zero}: {personal ? 'tú escribes' : 'ustedes escriben'} cada cifra.
       </p>
-      <SubmitButton pendingText="Creando...">Crear pareja</SubmitButton>
+      <SubmitButton pendingText="Creando...">{personal ? 'Empezar' : 'Crear pareja'}</SubmitButton>
     </form>
   );
 }

@@ -28,6 +28,8 @@ export interface Membership {
   members: Tables<'couple_members'>[];
   /** Quienes salieron de la pareja: solo para MOSTRAR nombres (gastos que pagaron, aviso del Dashboard). */
   formerMembers: Tables<'couple_members'>[];
+  /** Modo Personal (v0.2): un solo miembro activo. Se deduce, no se guarda: si alguien se une deja de serlo. */
+  isPersonal: boolean;
 }
 
 /** Usuario validado contra Supabase Auth (getUser, no getSession). Cacheado por request. */
@@ -73,6 +75,7 @@ export const getMembership = cache(async (): Promise<Membership | null> => {
     profileCompleted: mine.profile_completed,
     members: active.length > 0 ? active : [mine],
     formerMembers: former,
+    isPersonal: (active.length > 0 ? active : [mine]).length === 1,
   };
 });
 

@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, ChevronLeft, CircleAlert, Keyboard, LoaderCircle, Users } from 'lucide-react';
+import { usePersonal } from '@/components/personal/PersonalProvider';
 import { useCoupleTimeZone, useMoney } from '@/components/money/MoneyProvider';
 import { CategoryIcon } from '@/components/ui/CategoryIcon';
 import { Select } from '@/components/ui/Select';
@@ -82,6 +83,7 @@ export function NewExpenseForm({
   // locale y se envia al servidor en el formato del locale (money.input), que es lo que parsea la accion.
   const money = useMoney();
   const timeZone = useCoupleTimeZone();
+  const personal = usePersonal();
   const decimal = money.decimalSeparator;
   const [amount, setAmount] = useState('');
   const [systemKeyboard, setSystemKeyboard] = useState(false);
@@ -313,6 +315,7 @@ export function NewExpenseForm({
       </section>
 
       <section className="card grid gap-4">
+        {personal ? null : (
         <div>
           <div className="label" id={`${ids}-l-q`}>
             Quién pagó
@@ -328,6 +331,7 @@ export function NewExpenseForm({
           </div>
           {errors.paidBy ? <p className="field-error">{errors.paidBy}</p> : null}
         </div>
+        )}
 
         <div>
           <div className="label" id={`${ids}-l-f`}>

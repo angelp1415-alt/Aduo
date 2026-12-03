@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { usePersonal } from '@/components/personal/PersonalProvider';
 import { Select } from '@/components/ui/Select';
 import { memberLabel } from '@/lib/profile';
 import type { ListCategory, ListMember } from './ExpenseList';
@@ -23,6 +24,7 @@ export function ExpenseFilters({
   mes?: string;
 }) {
   const router = useRouter();
+  const personal = usePersonal();
 
   const href = (next: { persona?: string | null; categoria?: string | null }) => {
     const q = new URLSearchParams();
@@ -37,6 +39,7 @@ export function ExpenseFilters({
 
   return (
     <section className="card grid gap-3" aria-label="Filtros">
+      {personal ? null : (
       <div>
         <div className="label" id="f-persona">
           Quién pagó
@@ -58,6 +61,7 @@ export function ExpenseFilters({
           ))}
         </div>
       </div>
+      )}
       <Select
         id="f-categoria"
         name="categoria"

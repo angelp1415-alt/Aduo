@@ -1,6 +1,7 @@
 'use client';
 
 import { useMoney } from '@/components/money/MoneyProvider';
+import { usePersonal } from '@/components/personal/PersonalProvider';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -53,6 +54,7 @@ export function ExpenseList({
 }) {
   const router = useRouter();
   const money = useMoney();
+  const personal = usePersonal();
   const [editing, setEditing] = useState<ExpenseItem | null>(null);
   const [sheetKey, setSheetKey] = useState(0);
   const catName = (id: string) => categories.find((c) => c.id === id)?.name ?? 'Categoría';
@@ -94,6 +96,7 @@ export function ExpenseList({
             </>
           ) : null}
         </p>
+        {personal ? null : (
         <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px] font-semibold">
           {/* Quien salio solo aparece si tiene gastos este mes (para no sumar ruido). */}
           {members
@@ -104,6 +107,7 @@ export function ExpenseList({
             </li>
           ))}
         </ul>
+        )}
       </section>
 
       {monthCount === 0 ? (

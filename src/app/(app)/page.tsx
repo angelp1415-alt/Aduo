@@ -50,7 +50,7 @@ import { MonthNav, parseMonthParam } from './presupuesto/MonthNav';
  * Ver `dashboardStatus` en lib/budget.ts. Presupuesto aun usa `usageStatus` (>=100% = excedido).
  */
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
-  const [{ supabase, coupleId, couple, members, formerMembers, coupleName, user }, params, money] = await Promise.all([
+  const [{ supabase, coupleId, couple, members, formerMembers, coupleName, user, isPersonal }, params, money] = await Promise.all([
     requireMembership(),
     searchParams,
     getMoneyFormat(),
@@ -144,7 +144,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     <>
       <PageHeader
         title={`Hola, ${names}`}
-        subtitle={`${coupleName} · ${monthLabel(month)}`}
+        subtitle={`${isPersonal ? 'Personal' : coupleName} · ${monthLabel(month)}`}
         actions={
           <>
             <MonthNav month={month} label={monthLabel(month)} />
@@ -201,7 +201,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <GuideCard
             icon={<Wallet size={40} className="text-accent" aria-hidden="true" />}
             title="Empieza agregando tus ingresos"
-            text={`Todo está en ${money.format(0)} hasta que lo escriban ustedes. Primero cuéntanos cuánto ganan al mes.`}
+            text={
+              isPersonal
+                ? `Todo está en ${money.format(0)} hasta que lo escribas tú. Primero cuéntanos cuánto ganas al mes.`
+                : `Todo está en ${money.format(0)} hasta que lo escriban ustedes. Primero cuéntanos cuánto ganan al mes.`
+            }
             href="/presupuesto#ingresos-seccion"
             cta="Agregar ingresos"
           />
@@ -210,13 +214,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <GuideCard
             icon={<ClipboardList size={40} className="text-accent" aria-hidden="true" />}
             title="Define tu presupuesto"
-            text={`Las categorías están en ${money.format(0)}. Escribe cuánto planean gastar en cada una.`}
+            text={`Las categorías están en ${money.format(0)}. Escribe cuánto ${isPersonal ? 'planeas' : 'planean'} gastar en cada una.`}
             href={`/presupuesto?mes=${monthParam}`}
             cta="Completar categorías"
           />
         ) : null}
 
-        {partner.kind === 'alone' ? (
+        {partner.kind === 'alone' && !isPersonal ? (
           <Link href="/pareja/invitar" className="card flex items-center gap-3 no-underline">
             <span className="icon-box" aria-hidden="true">
               <UserPlus size={24} />
