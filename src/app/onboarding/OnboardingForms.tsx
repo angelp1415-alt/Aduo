@@ -6,7 +6,7 @@ import { Field, FormError } from '@/components/ui/Field';
 import { Select, type SelectOption } from '@/components/ui/Select';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import type { ActionState } from '@/lib/action-state';
-import { suggestTimeZone, timeZoneLabel } from '@/lib/currency';
+import { suggestTimeZone } from '@/lib/currency';
 import { appConfirm } from '@/lib/dialogs';
 import { makeMoneyFormat } from '@/lib/money';
 import { createCoupleSchema, fieldErrors, formToObject } from '@/lib/validation';
@@ -21,7 +21,6 @@ export interface CoupleLocaleOptions {
   currencies: SelectOption[];
   /** Por la region del locale; null = sin sugerencia (el selector queda vacio y es obligatorio). */
   suggestedCurrency: string | null;
-  timeZones: string[];
 }
 
 export function OnboardingForms({ initialMode = 'crear', where }: { initialMode?: Mode; where: CoupleLocaleOptions }) {
@@ -46,15 +45,14 @@ export function OnboardingForms({ initialMode = 'crear', where }: { initialMode?
 type CreateField = 'coupleName' | 'displayName' | 'currency' | 'timeZone' | 'income';
 
 /**
- * Crear pareja (1500): moneda y zona horaria se eligen AQUI y no se pueden cambiar despues. La moneda se sugiere por la
- * region del idioma del navegador y la zona por la del dispositivo; sin sugerencia, el selector queda vacio y es
- * obligatorio. La persona siempre confirma ambas antes de crear (SweetAlert2). Quien se une las hereda.
+ * Crear pareja (1500): la moneda se elige AQUI y no se puede cambiar despues (se sugiere por la region del idioma del
+ * navegador). La zona horaria NO se pregunta: se detecta del dispositivo (campo oculto) y, si no se puede, el servidor
+ * usa la de Santo Domingo. Quien se une hereda ambas.
  */
 function CreateForm({ where }: { where: CoupleLocaleOptions }) {
   const [state, action] = useActionState<ActionState<CreateField>, FormData>(createCoupleAction, {});
   const [currency, setCurrency] = useState(where.suggestedCurrency ?? '');
   const [timeZone, setTimeZone] = useState('');
-  const [deviceZone, setDeviceZone] = useState<string | null>(null);
   const [clientErrors, setClientErrors] = useState<Partial<Record<CreateField, string>>>({});
   const confirmed = useRef(false);
 
@@ -62,22 +60,15 @@ function CreateForm({ where }: { where: CoupleLocaleOptions }) {
   useEffect(() => {
     const tz = suggestTimeZone();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- dato del navegador, no existe en el render del servidor
-    setDeviceZone(tz);
-    if (tz) setTimeZone((current) => current || tz);
+    if (tz) setTimeZone(tz);
   }, []);
 
-  // Tras un error del servidor, se conservan la moneda y la zona que se enviaron.
+  // Tras un error del servidor, se conserva la moneda que se envio.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- re-pintar lo enviado tras la respuesta de la accion
     if (state.values?.currency) setCurrency(state.values.currency);
-    if (state.values?.timeZone) setTimeZone(state.values.timeZone);
-  }, [state.values?.currency, state.values?.timeZone]);
+  }, [state.values?.currency]);
 
-  const zoneOptions = useMemo<SelectOption[]>(() => {
-    const list =
-      deviceZone && !where.timeZones.includes(deviceZone) ? [...where.timeZones, deviceZone].sort() : where.timeZones;
-    return [{ value: '', label: 'Elige la zona horaria' }, ...list.map((tz) => ({ value: tz, label: timeZoneLabel(tz) }))];
-  }, [where.timeZones, deviceZone]);
   const currencyOptions = useMemo<SelectOption[]>(
     () => [{ value: '', label: 'Elige la moneda' }, ...where.currencies],
     [where.currencies],
@@ -103,9 +94,8 @@ function CreateForm({ where }: { where: CoupleLocaleOptions }) {
     }
     setClientErrors({});
     const ok = await appConfirm(
-      '¿Confirmas la moneda y la zona horaria?',
-      `Moneda: ${currencyLabel}. Zona horaria: ${timeZoneLabel(parsed.data.timeZone)}. ` +
-        'La moneda y la zona horaria no se pueden cambiar después.',
+      '¿Confirmas la moneda?',
+      `Moneda: ${currencyLabel}. La moneda no se puede cambiar después.`,
       { confirmText: 'Sí, crear pareja', cancelText: 'Revisar' },
     );
     if (!ok) return;
@@ -151,22 +141,11 @@ function CreateForm({ where }: { where: CoupleLocaleOptions }) {
         searchable
         error={errors.currency}
       />
-      <Select
-        id="timeZone"
-        name="timeZone"
-        label="Zona horaria de la pareja"
-        options={zoneOptions}
-        value={timeZone}
-        onChange={setTimeZone}
-        searchable
-        maxOptions={1000}
-        error={errors.timeZone}
-      />
+      <input type="hidden" name="timeZone" value={timeZone} />
       <p className="flex items-start gap-2 rounded-md bg-warn-soft px-3 py-3 text-[13px] font-semibold" role="note">
         <Globe size={20} className="mt-0.5 flex-none text-warn" aria-hidden="true" />
         <span>
-          La moneda y la zona horaria no se pueden cambiar después. La zona define qué día es «hoy» y cuándo empieza cada
-          mes para los dos.
+          La moneda no se puede cambiar después. Elige la que usan los dos para sus gastos.
         </span>
       </p>
       <Field
@@ -212,8 +191,8 @@ function JoinForm() {
         error={state.fieldErrors?.code}
       />
       <p className="text-[13px] font-semibold text-muted">
-        Después de unirte te pediremos tu nombre y tu ingreso mensual: es un paso obligatorio. La moneda y la zona horaria
-        son las que eligió tu pareja al crearla.
+        Después de unirte te pediremos tu nombre y tu ingreso mensual: es un paso obligatorio. La moneda es la que eligió tu pareja
+        al crearla.
       </p>
       <SubmitButton pendingText="Uniéndome...">Unirme</SubmitButton>
     </form>

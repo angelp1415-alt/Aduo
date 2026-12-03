@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { isValidIsoDate } from './dates';
 import { parsePctInput } from './finance';
-import { isSupportedCurrency, isValidTimeZone } from './currency';
+import { DEFAULT_TIME_ZONE, isSupportedCurrency, isValidTimeZone } from './currency';
 import { makeMoneyFormat, type MoneyParser } from './money';
 import { isReservedName } from './profile';
 
@@ -79,12 +79,16 @@ export const currencyField = z
   .min(1, { error: 'Elige la moneda (es obligatoria)' })
   .refine(isSupportedCurrency, { error: 'Elige una moneda de la lista' });
 
-/** 1500: zona horaria IANA de la pareja. Obligatoria. */
+/**
+ * 1500: zona horaria IANA de la pareja. Ya NO la elige la persona: el formulario manda la del dispositivo (campo
+ * oculto) y, si falta o viene vacia, se usa la de Santo Domingo. Un valor presente pero invalido sigue rechazandose.
+ */
 export const timeZoneField = z
-  .string({ error: 'Elige la zona horaria' })
+  .string()
   .trim()
-  .min(1, { error: 'Elige la zona horaria (es obligatoria)' })
-  .refine(isValidTimeZone, { error: 'Elige una zona horaria de la lista' });
+  .optional()
+  .transform((v) => (v ? v : DEFAULT_TIME_ZONE))
+  .refine(isValidTimeZone, { error: 'No pudimos detectar tu zona horaria' });
 
 /**
  * Crear pareja. `locale` = el de quien escribe (Accept-Language): el ingreso se interpreta con su separador decimal y

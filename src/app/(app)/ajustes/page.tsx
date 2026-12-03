@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { BadgeCheck, Globe, Hourglass, PiggyBank, ShieldAlert, UserMinus, UserPlus, Users } from 'lucide-react';
 import { PageHeader, PageMain } from '@/components/layout/PageHeader';
 import { currentMonth, monthLabel } from '@/lib/budget';
-import { currencyName, timeZoneLabel } from '@/lib/currency';
+import { currencyName } from '@/lib/currency';
 import { pctInputValue } from '@/lib/finance';
 import { loadSettingsForMonth } from '@/lib/finance-data';
 import { incomesForMonth, monthIso } from '@/lib/income';
@@ -134,7 +134,7 @@ export default async function SettingsPage() {
             <span className="icon-box" aria-hidden="true">
               <Globe size={24} />
             </span>
-            <h2 id="h-moneda">Moneda y zona horaria</h2>
+            <h2 id="h-moneda">Moneda</h2>
           </div>
           <dl className="grid gap-2">
             <div>
@@ -143,13 +143,9 @@ export default async function SettingsPage() {
                 {currencyName(couple.currency, money.locale)} ({couple.currency}) · ejemplo {money.format(123_450)}
               </dd>
             </div>
-            <div>
-              <dt className="text-[13px] font-semibold text-muted">Zona horaria</dt>
-              <dd className="font-bold">{timeZoneLabel(couple.timeZone)}</dd>
-            </div>
           </dl>
           <p className="text-[13px] font-semibold text-muted">
-            Se eligieron al crear la pareja y no se pueden cambiar después. Las cifras se muestran con los separadores
+            Se eligió al crear la pareja y no se puede cambiar después. Las cifras se muestran con los separadores
             del idioma de tu navegador.
           </p>
         </section>

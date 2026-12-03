@@ -18,8 +18,8 @@ const RPC_MESSAGES: Record<string, string> = {
   too_many_attempts: 'Demasiados intentos con códigos incorrectos. Espera 15 minutos e inténtalo de nuevo.',
   // 1500: moneda y zona horaria de la pareja (22023 / 23514).
   invalid_currency: 'Esa moneda no está disponible. Elige una moneda de la lista (con 2 decimales).',
-  invalid_time_zone: 'Esa zona horaria no es válida. Elige una zona de la lista.',
-  currency_immutable: 'La moneda y la zona horaria de la pareja no se pueden cambiar después de crearla.',
+  invalid_time_zone: 'No pudimos detectar tu zona horaria. Intenta de nuevo.',
+  currency_immutable: 'La moneda de la pareja no se puede cambiar después de crearla.',
 };
 
 const AUTH_MESSAGES: Record<string, string> = {

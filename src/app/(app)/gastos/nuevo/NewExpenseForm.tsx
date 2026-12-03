@@ -6,7 +6,6 @@ import { Check, ChevronLeft, CircleAlert, Keyboard, LoaderCircle, Users } from '
 import { useCoupleTimeZone, useMoney } from '@/components/money/MoneyProvider';
 import { CategoryIcon } from '@/components/ui/CategoryIcon';
 import { Select } from '@/components/ui/Select';
-import { timeZoneLabel } from '@/lib/currency';
 import { addDays, shortDate, todayIn } from '@/lib/dates';
 import { appAlert, appToast, appUndoToast } from '@/lib/dialogs';
 import { displayAmount, fromLocaleTyping, pressKey, sanitizeAmount, toLocaleTyping, type KeypadKey } from '@/lib/keypad';
@@ -348,7 +347,7 @@ export function NewExpenseForm({
             ))}
           </div>
           <p className="mt-1.5 text-[13px] font-semibold text-muted">
-            {dateChoice === 'otra' ? null : `Se anota el ${shortDate(dateChoice === 'hoy' ? today : addDays(today, -1))} (hora de ${timeZoneLabel(timeZone)}).`}
+            {dateChoice === 'otra' ? null : `Se anota el ${shortDate(dateChoice === 'hoy' ? today : addDays(today, -1))}.`}
           </p>
           {dateChoice === 'otra' ? (
             <div className="mt-2">

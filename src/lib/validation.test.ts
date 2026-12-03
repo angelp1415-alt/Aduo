@@ -235,12 +235,19 @@ describe('setCategorySharedSchema / setGroupSharedSchema (1300)', () => {
 describe('createCoupleSchema: moneda y zona horaria (1500)', () => {
   const base = { coupleName: 'Equipo', displayName: 'Ana', income: '' };
 
-  it('moneda y zona son obligatorias', () => {
+  it('la moneda es obligatoria; la zona ya no se pide (se detecta)', () => {
     const r = createCoupleSchema('es-DO').safeParse(base);
     expect(r.success).toBe(false);
     const paths = r.error?.issues.map((i) => i.path[0]) ?? [];
     expect(paths).toContain('currency');
-    expect(paths).toContain('timeZone');
+    expect(paths).not.toContain('timeZone');
+  });
+
+  it('sin zona (vacia o ausente) usa la de Santo Domingo', () => {
+    for (const extra of [{}, { timeZone: '' }, { timeZone: '  ' }]) {
+      const r = createCoupleSchema('es-DO').safeParse({ ...base, currency: 'USD', ...extra });
+      expect(r.data?.timeZone, JSON.stringify(extra)).toBe('America/Santo_Domingo');
+    }
   });
 
   it('rechaza monedas excluidas o desconocidas y zonas invalidas', () => {
@@ -248,7 +255,7 @@ describe('createCoupleSchema: moneda y zona horaria (1500)', () => {
       const r = createCoupleSchema('es-DO').safeParse({ ...base, currency, timeZone: 'UTC' });
       expect(r.success, currency).toBe(false);
     }
-    for (const timeZone of ['Mars/Olympus', '+05:00', '']) {
+    for (const timeZone of ['Mars/Olympus', '+05:00']) {
       const r = createCoupleSchema('es-DO').safeParse({ ...base, currency: 'USD', timeZone });
       expect(r.success, timeZone).toBe(false);
     }

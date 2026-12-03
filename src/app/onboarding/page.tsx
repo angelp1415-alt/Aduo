@@ -3,7 +3,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { HeartHandshake } from 'lucide-react';
 import { FormError } from '@/components/ui/Field';
-import { currencyOptions, suggestCurrency, timeZoneOptions } from '@/lib/currency';
+import { currencyOptions, DEFAULT_CURRENCY } from '@/lib/currency';
 import {
   INVITE_COOKIE,
   INVITE_INTENT_COOKIE,
@@ -54,8 +54,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   const where = {
     locale,
     currencies: currencyOptions(locale).map((o) => ({ value: o.code, label: o.label })),
-    suggestedCurrency: suggestCurrency(locale),
-    timeZones: timeZoneOptions(),
+    suggestedCurrency: DEFAULT_CURRENCY, // peso dominicano por defecto; se puede cambiar antes de crear
   };
 
   return (
