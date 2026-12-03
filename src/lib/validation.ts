@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { isValidIsoDate } from './dates';
 import { parsePctInput } from './finance';
-import { parseMoney } from './money';
+import { isSupportedCurrency, isValidTimeZone } from './currency';
+import { makeMoneyFormat, type MoneyParser } from './money';
 import { isReservedName } from './profile';
 
 /**
@@ -20,11 +21,13 @@ const trimmed = (min: number, max: number, label: string) =>
 /**
  * Monto en texto -> centavos. `positive` exige > 0 (categorias), si no admite 0 (ingresos).
  * `emptyAsZero`: campo vacio = 0 (ingreso opcional en onboarding).
+ * `money` = formato de la pareja para el locale de quien escribe (1500): decide el separador decimal y el simbolo
+ * aceptado. Cliente y servidor usan el mismo (MoneyProvider / getMoneyFormat), asi validan igual.
  */
-export const moneyField = (opts: { positive: boolean; emptyAsZero?: boolean }) =>
+export const moneyField = (opts: { positive: boolean; emptyAsZero?: boolean }, money: MoneyParser) =>
   z.string({ error: 'Escribe un monto' }).transform((value, ctx) => {
     if (opts.emptyAsZero && value.trim() === '') return 0;
-    const parsed = parseMoney(value);
+    const parsed = money.parse(value);
     if (!parsed.ok) {
       ctx.addIssue({ code: 'custom', message: parsed.error });
       return z.NEVER;
@@ -69,15 +72,47 @@ export const displayNameField = z
   .max(60, { error: 'Tu nombre: máximo 60 caracteres' })
   .refine((v) => !isReservedName(v), { error: 'Escribe tu nombre real: «Pareja» no está permitido' });
 
-export const createCoupleSchema = z.object({
-  coupleName: z
-    .string({ error: 'Escribe el nombre de la pareja' })
-    .trim()
-    .min(1, { error: 'Escribe el nombre de la pareja (es obligatorio)' })
-    .max(80, { error: 'Nombre de la pareja: máximo 80 caracteres' }),
-  displayName: displayNameField,
-  income: moneyField({ positive: false, emptyAsZero: true }),
-});
+/** 1500: moneda de la pareja (ISO-4217 de 2 decimales, sin las excluidas). Obligatoria: la persona siempre confirma. */
+export const currencyField = z
+  .string({ error: 'Elige la moneda' })
+  .trim()
+  .min(1, { error: 'Elige la moneda (es obligatoria)' })
+  .refine(isSupportedCurrency, { error: 'Elige una moneda de la lista' });
+
+/** 1500: zona horaria IANA de la pareja. Obligatoria. */
+export const timeZoneField = z
+  .string({ error: 'Elige la zona horaria' })
+  .trim()
+  .min(1, { error: 'Elige la zona horaria (es obligatoria)' })
+  .refine(isValidTimeZone, { error: 'Elige una zona horaria de la lista' });
+
+/**
+ * Crear pareja. `locale` = el de quien escribe (Accept-Language): el ingreso se interpreta con su separador decimal y
+ * el simbolo de la moneda ELEGIDA en el mismo formulario (por eso se parsea despues de validar la moneda).
+ */
+export const createCoupleSchema = (locale: string) =>
+  z
+    .object({
+      coupleName: z
+        .string({ error: 'Escribe el nombre de la pareja' })
+        .trim()
+        .min(1, { error: 'Escribe el nombre de la pareja (es obligatorio)' })
+        .max(80, { error: 'Nombre de la pareja: máximo 80 caracteres' }),
+      displayName: displayNameField,
+      currency: currencyField,
+      timeZone: timeZoneField,
+      income: z.string().optional(),
+    })
+    .transform((v, ctx) => {
+      const parsed = moneyField({ positive: false, emptyAsZero: true }, makeMoneyFormat(v.currency, locale)).safeParse(
+        v.income ?? '',
+      );
+      if (!parsed.success) {
+        for (const issue of parsed.error.issues) ctx.addIssue({ code: 'custom', message: issue.message, path: ['income'] });
+        return z.NEVER;
+      }
+      return { ...v, income: parsed.data };
+    });
 
 /** Alfabeto y longitud EXACTOS de create_invitation (migracion 0400): 32 simbolos, sin 0/O/1/I. */
 export const INVITATION_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -104,19 +139,21 @@ export const joinCoupleSchema = z.object({
  * (0 sí es válido, con confirmación en el cliente). El nombre no puede ser «Pareja» (espejo del trigger 0900).
  * user_id/couple_id NO están aquí: salen de la sesión.
  */
-export const profileSchema = z.object({
-  displayName: displayNameField,
-  income: moneyField({ positive: false }),
-});
+export const profileSchema = (money: MoneyParser) =>
+  z.object({
+    displayName: displayNameField,
+    income: moneyField({ positive: false }, money),
+  });
 
 export const uuidField = z.uuid({ error: 'Identificador no válido' });
 
 export const frequencyField = z.enum(['mensual', 'anual'], { error: 'Elige mensual o anual' });
 
-export const updateIncomeSchema = z.object({
-  displayName: displayNameField,
-  income: moneyField({ positive: false, emptyAsZero: true }),
-});
+export const updateIncomeSchema = (money: MoneyParser) =>
+  z.object({
+    displayName: displayNameField,
+    income: moneyField({ positive: false, emptyAsZero: true }, money),
+  });
 
 /** Casilla/interruptor de un formulario: llega "on"/"true" si esta activo y no llega nada si no (FormData). */
 export const checkboxField = z
@@ -124,14 +161,15 @@ export const checkboxField = z
   .optional()
   .transform((v) => v === 'on' || v === 'true');
 
-export const categorySchema = z.object({
-  name: trimmed(1, 60, 'El nombre'),
-  /** 1300: categoria de gasto compartido (valor vigente, NO historico). */
-  isShared: checkboxField,
-  // 0 es valido: la plantilla nace en cero y la persona la completa. Vacio = 0.
-  planned: moneyField({ positive: false, emptyAsZero: true }),
-  frequency: frequencyField,
-});
+export const categorySchema = (money: MoneyParser) =>
+  z.object({
+    name: trimmed(1, 60, 'El nombre'),
+    /** 1300: categoria de gasto compartido (valor vigente, NO historico). */
+    isShared: checkboxField,
+    // 0 es valido: la plantilla nace en cero y la persona la completa. Vacio = 0.
+    planned: moneyField({ positive: false, emptyAsZero: true }, money),
+    frequency: frequencyField,
+  });
 
 /**
  * Edicion: `isSharedPrev` = el valor de is_shared con que se ABRIO el formulario (campo oculto). La accion solo escribe
@@ -139,8 +177,9 @@ export const categorySchema = z.object({
  * desmarcar/marcar en silencio una categoria que tu pareja cambio mientras tanto (is_shared reescribe el balance de TODOS
  * los meses). Ausente (cliente viejo) = false: solo se escribe si llega marcada.
  */
-export const updateCategorySchema = categorySchema.extend({ id: uuidField, isSharedPrev: checkboxField });
-export const createCategorySchema = categorySchema.extend({ groupId: uuidField });
+export const updateCategorySchema = (money: MoneyParser) =>
+  categorySchema(money).extend({ id: uuidField, isSharedPrev: checkboxField });
+export const createCategorySchema = (money: MoneyParser) => categorySchema(money).extend({ groupId: uuidField });
 
 /* ------------------------------------------------------------------ Ajustes de ingreso */
 
@@ -159,26 +198,28 @@ export const monthFirstField = z
 
 /**
  * Ajuste de ingreso de UN mes. member_id NO esta aqui: sale de la sesion en el servidor.
- * amount >= 0 (el signo lo da 'kind'), maximo 2 decimales (moneyField/parseMoney).
+ * amount >= 0 (el signo lo da 'kind'), maximo 2 decimales (moneyField / MoneyFormat.parse).
  */
-export const incomeAdjustmentSchema = z.object({
-  month: monthFirstField,
-  kind: z.enum(INCOME_ADJUSTMENT_KINDS, { error: 'Elige sumar, restar o reemplazar' }),
-  amount: moneyField({ positive: false }),
-  label: z
-    .string({ error: 'Escribe un nombre para el ajuste' })
-    .trim()
-    .min(1, { error: 'Escribe un nombre para el ajuste' })
-    .max(INCOME_LABEL_MAX, { error: `El nombre: máximo ${INCOME_LABEL_MAX} caracteres` }),
-  note: z
-    .string()
-    .trim()
-    .max(INCOME_NOTE_MAX, { error: `La nota: máximo ${INCOME_NOTE_MAX} caracteres` })
-    .optional()
-    .transform((v) => (v ? v : null)),
-});
+export const incomeAdjustmentSchema = (money: MoneyParser) =>
+  z.object({
+    month: monthFirstField,
+    kind: z.enum(INCOME_ADJUSTMENT_KINDS, { error: 'Elige sumar, restar o reemplazar' }),
+    amount: moneyField({ positive: false }, money),
+    label: z
+      .string({ error: 'Escribe un nombre para el ajuste' })
+      .trim()
+      .min(1, { error: 'Escribe un nombre para el ajuste' })
+      .max(INCOME_LABEL_MAX, { error: `El nombre: máximo ${INCOME_LABEL_MAX} caracteres` }),
+    note: z
+      .string()
+      .trim()
+      .max(INCOME_NOTE_MAX, { error: `La nota: máximo ${INCOME_NOTE_MAX} caracteres` })
+      .optional()
+      .transform((v) => (v ? v : null)),
+  });
 
-export const updateIncomeAdjustmentSchema = incomeAdjustmentSchema.extend({ id: uuidField });
+export const updateIncomeAdjustmentSchema = (money: MoneyParser) =>
+  incomeAdjustmentSchema(money).extend({ id: uuidField });
 
 /** Errores por campo listos para pintar en el formulario. */
 export type FieldErrors<K extends string = string> = Partial<Record<K, string>>;
@@ -206,13 +247,13 @@ export function formToObject(form: FormData): Record<string, string> {
 export const EXPENSE_MIN_DATE = '2000-01-01';
 
 /**
- * Gasto. `today` = fecha de hoy en RD calculada en el SERVIDOR (no se acepta fecha futura).
- * Monto: > 0, maximo 2 decimales (moneyField/parseMoney). categoryId y paidBy se validan
+ * Gasto. `today` = fecha de hoy en la zona de la PAREJA calculada en el SERVIDOR (no se acepta fecha futura).
+ * Monto: > 0, maximo 2 decimales (moneyField / MoneyFormat.parse). categoryId y paidBy se validan
  * ademas contra la pareja de la sesion en la Server Action (y por FK compuesta + RLS en BD).
  */
-export const expenseSchema = (today: string) =>
+export const expenseSchema = (today: string, money: MoneyParser) =>
   z.object({
-    amount: moneyField({ positive: true }),
+    amount: moneyField({ positive: true }, money),
     categoryId: z.uuid({ error: 'Elige una categoría' }),
     paidBy: z.uuid({ error: 'Elige quién pagó' }),
     spentOn: z
@@ -228,13 +269,14 @@ export const expenseSchema = (today: string) =>
       .transform((v) => (v ? v : null)),
   });
 
-export const updateExpenseSchema = (today: string) => expenseSchema(today).extend({ id: uuidField });
+export const updateExpenseSchema = (today: string, money: MoneyParser) =>
+  expenseSchema(today, money).extend({ id: uuidField });
 
 /* ------------------------------------------------------------------ Fondo comun y reparto (1300) */
 
 /**
  * Ajuste de la pareja: aporte % (0..100, hasta 2 decimales; centesimas enteras) y modo de reparto. Sin couple_id ni
- * mes: la identidad sale de la sesion y la BD calcula el mes (America/Santo_Domingo).
+ * mes: la identidad sale de la sesion y la BD calcula el mes con la zona de la pareja (couples.time_zone, 1500).
  */
 export const financeSettingsSchema = z.object({
   contributionPct: z.string({ error: 'Escribe un porcentaje' }).transform((value, ctx) => {

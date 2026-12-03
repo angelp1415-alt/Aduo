@@ -2,8 +2,10 @@
 
 import { useActionState } from 'react';
 import { Copy, KeyRound, Link2, Share } from 'lucide-react';
+import { useCoupleTimeZone, useMoney } from '@/components/money/MoneyProvider';
 import { FormError } from '@/components/ui/Field';
 import { SubmitButton } from '@/components/ui/SubmitButton';
+import { textLocale } from '@/lib/currency';
 import { appToast } from '@/lib/dialogs';
 import { createInvitationAction, type InvitationState } from './actions';
 
@@ -12,12 +14,17 @@ function pretty(code: string): string {
   return code.length === 10 ? `${code.slice(0, 5)}-${code.slice(5)}` : code;
 }
 
-function formatExpiry(iso: string): string {
-  return new Intl.DateTimeFormat('es-DO', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
+/** Vencimiento en la zona de la PAREJA (1500), con el locale de esta persona (en espanol: la UI es solo en espanol). */
+function formatExpiry(iso: string, locale: string, timeZone: string): string {
+  return new Intl.DateTimeFormat(textLocale(locale), { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(
+    new Date(iso),
+  );
 }
 
 export function InviteCode() {
   const [state, action] = useActionState<InvitationState>(createInvitationAction, {});
+  const { locale } = useMoney();
+  const timeZone = useCoupleTimeZone();
 
   const copy = async (value: string, okMessage: string, failMessage: string) => {
     try {
@@ -68,7 +75,7 @@ export function InviteCode() {
           {pretty(code)}
         </p>
         <p className="text-[13px] font-semibold text-muted" role="status">
-          Válido hasta el {formatExpiry(state.expiresAt)}. Sirve una sola vez. Solo se muestra esta vez: si lo pierdes,
+          Válido hasta el {formatExpiry(state.expiresAt, locale, timeZone)}. Sirve una sola vez. Solo se muestra esta vez: si lo pierdes,
           genera otro.
         </p>
         <div className="grid grid-cols-2 gap-2">

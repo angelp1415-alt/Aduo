@@ -22,7 +22,10 @@ export type Database = {
         Row: {
           id: string;
           name: string;
+          /** ISO-4217 de 2 decimales. Inmutable tras crear la pareja (1500: currency_immutable). */
           currency: string;
+          /** 1500: zona IANA de la pareja (default 'America/Santo_Domingo'). Inmutable en v1. */
+          time_zone: string;
           created_by: string;
           created_at: string;
           updated_at: string;
@@ -356,7 +359,17 @@ export type Database = {
     };
     Functions: {
       create_couple: {
-        Args: { p_name?: string; p_display_name?: string; p_monthly_income?: number };
+        /**
+         * 1500: p_currency (ISO-4217 de 2 decimales) y p_time_zone (IANA) tienen default en la BD (DOP y
+         * America/Santo_Domingo), pero la app SIEMPRE los manda explicitos. Errores: invalid_currency, invalid_time_zone.
+         */
+        Args: {
+          p_name?: string;
+          p_display_name?: string;
+          p_monthly_income?: number;
+          p_currency?: string;
+          p_time_zone?: string;
+        };
         Returns: string;
       };
       create_invitation: {

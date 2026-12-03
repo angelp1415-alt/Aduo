@@ -1,12 +1,12 @@
 'use client';
 
 import { useActionState, useEffect, useRef } from 'react';
+import { useMoney } from '@/components/money/MoneyProvider';
 import { Field, FormError } from '@/components/ui/Field';
 import { Sheet } from '@/components/ui/Sheet';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import type { ActionState } from '@/lib/action-state';
 import { appConfirm, appToast } from '@/lib/dialogs';
-import { formatInput, formatMoney, parseMoney } from '@/lib/money';
 import { updateMyIncomeAction, type IncomeField } from './actions';
 
 /**
@@ -27,6 +27,7 @@ export function IncomeSheet({
   /** Cuantos meses pasados se congelarian (los calcula el servidor al renderizar; el servidor lo recalcula al guardar). */
   frozenMonthsCount: number;
 }) {
+  const money = useMoney();
   const [state, action] = useActionState<ActionState<IncomeField>, FormData>(updateMyIncomeAction, {});
   const confirmedRef = useRef(false);
 
@@ -48,15 +49,15 @@ export function IncomeSheet({
         onSubmit={(e) => {
           const form = e.currentTarget;
           const raw = String(new FormData(form).get('income') ?? '');
-          const parsed = raw.trim() === '' ? ({ ok: true, cents: 0 } as const) : parseMoney(raw);
+          const parsed = raw.trim() === '' ? ({ ok: true, cents: 0 } as const) : money.parse(raw);
           const changed = parsed.ok && parsed.cents !== incomeCents;
           if (changed && frozenMonthsCount > 0 && !confirmedRef.current) {
             e.preventDefault();
             const months = frozenMonthsCount === 1 ? '1 mes anterior' : `${frozenMonthsCount} meses anteriores`;
             void appConfirm(
               'Tus meses pasados no van a cambiar',
-              `Tu ingreso base pasa de ${formatMoney(incomeCents)} a ${formatMoney(parsed.ok ? parsed.cents : 0)}. ` +
-                `Para que ${months} sigan igual, guardaremos ${formatMoney(incomeCents)} como un ajuste "Reemplazar" llamado "Ingreso base anterior" en ${frozenMonthsCount === 1 ? 'ese mes' : 'cada uno'}. ` +
+              `Tu ingreso base pasa de ${money.format(incomeCents)} a ${money.format(parsed.ok ? parsed.cents : 0)}. ` +
+                `Para que ${months} sigan igual, guardaremos ${money.format(incomeCents)} como un ajuste "Reemplazar" llamado "Ingreso base anterior" en ${frozenMonthsCount === 1 ? 'ese mes' : 'cada uno'}. ` +
                 'Si no se puede guardar, tu ingreso no cambia.',
               { confirmText: 'Entendido, guardar', cancelText: 'Cancelar' },
             ).then((ok) => {
@@ -83,11 +84,11 @@ export function IncomeSheet({
         <Field
           id="income-amount"
           name="income"
-          label="Ingreso base mensual (RD$)"
+          label={`Ingreso base mensual (${money.symbol})`}
           inputMode="decimal"
           autoComplete="off"
           placeholder="0"
-          defaultValue={incomeCents === 0 ? '' : formatInput(incomeCents)}
+          defaultValue={incomeCents === 0 ? '' : money.input(incomeCents)}
           hint="Es lo que ganas normalmente cada mes. Para un mes puntual usa un ajuste."
           error={state.fieldErrors?.income}
         />

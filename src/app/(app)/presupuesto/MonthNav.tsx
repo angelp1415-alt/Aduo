@@ -1,9 +1,11 @@
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { currentMonth } from '@/lib/budget';
 
-/** "?mes=2026-11" -> Date (dia 1). Invalido o ausente -> mes actual (hora de RD). */
-export function parseMonthParam(value: string | undefined, now: Date = currentMonth()): Date {
+/**
+ * "?mes=2026-11" -> Date (dia 1). Invalido o ausente -> `now` = mes actual EN LA ZONA DE LA PAREJA
+ * (el llamador pasa currentMonth(couple.timeZone): aqui no hay zona fija).
+ */
+export function parseMonthParam(value: string | undefined, now: Date): Date {
   const match = value ? /^(\d{4})-(0[1-9]|1[0-2])$/.exec(value) : null;
   if (!match) return new Date(now.getFullYear(), now.getMonth(), 1);
   const year = Number(match[1]);

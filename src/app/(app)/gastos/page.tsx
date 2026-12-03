@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Plus } from 'lucide-react';
 import { PageHeader, PageMain } from '@/components/layout/PageHeader';
-import { monthLabel, monthRange } from '@/lib/budget';
-import { todayInRD } from '@/lib/dates';
+import { currentMonth, monthLabel, monthRange } from '@/lib/budget';
+import { todayIn } from '@/lib/dates';
 import { filterExpenses, groupByDay, sumByKey, sumCents, type ExpenseItem } from '@/lib/expenses';
 import { toCents } from '@/lib/money';
 import { requireMembership } from '@/lib/session';
@@ -25,8 +25,8 @@ export default async function ExpensesPage({
 }: {
   searchParams: Promise<{ mes?: string; persona?: string; categoria?: string }>;
 }) {
-  const [{ supabase, coupleId, members, formerMembers, user }, params] = await Promise.all([requireMembership(), searchParams]);
-  const month = parseMonthParam(params.mes);
+  const [{ supabase, coupleId, couple, members, formerMembers, user }, params] = await Promise.all([requireMembership(), searchParams]);
+  const month = parseMonthParam(params.mes, currentMonth(couple.timeZone));
   const { start, end } = monthRange(month);
 
   const [categoriesRes, expensesRes] = await Promise.all([
@@ -101,7 +101,7 @@ export default async function ExpensesPage({
         />
         <ExpenseList
           days={groupByDay(filtered)}
-          today={todayInRD()}
+          today={todayIn(couple.timeZone)}
           members={listMembers}
           categories={listCategories}
           monthTotalCents={monthTotal}

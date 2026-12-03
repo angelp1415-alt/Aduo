@@ -8,7 +8,7 @@ export const TIPS = [
 
 export const MOTTO = 'Disciplina hoy, tranquilidad mañana';
 
-/** Un tip por dia (fecha YYYY-MM-DD de RD): rota sin aleatoriedad, asi no hay desajuste de hidratacion. */
+/** Un tip por dia (fecha YYYY-MM-DD en la zona de la pareja): rota sin aleatoriedad, asi no hay desajuste de hidratacion. */
 export function tipOfDay(isoDate: string): (typeof TIPS)[number] {
   const [y = 0, m = 1, d = 1] = isoDate.split('-').map(Number);
   const dayNumber = Math.floor(Date.UTC(y, m - 1, d) / 86_400_000);

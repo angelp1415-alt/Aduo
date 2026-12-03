@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { HeartHandshake } from 'lucide-react';
 import { FormError } from '@/components/ui/Field';
+import { currencyOptions, suggestCurrency, timeZoneOptions } from '@/lib/currency';
 import {
   INVITE_COOKIE,
   INVITE_INTENT_COOKIE,
@@ -13,6 +14,7 @@ import {
   inviteNoticeMessage,
 } from '@/lib/invite-link';
 import { LEFT_NOTICE_PARAM, leftNoticeMessage } from '@/lib/leave-couple';
+import { getRequestLocale } from '@/lib/money-server';
 import { PROFILE_PATH } from '@/lib/profile';
 import { getMembership, getUser } from '@/lib/session';
 import { OnboardingForms } from './OnboardingForms';
@@ -46,6 +48,16 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   // Aviso tras salir de la pareja (clave fija ?salio=1; cualquier otro valor se ignora).
   const leftNotice = leftNoticeMessage(salio);
 
+  // 1500: listas calculadas en el SERVIDOR y pasadas como datos (los nombres de moneda y la lista de zonas dependen
+  // de la version de ICU: calcularlas en servidor y cliente podria dar textos distintos y un error de hidratacion).
+  const locale = await getRequestLocale();
+  const where = {
+    locale,
+    currencies: currencyOptions(locale).map((o) => ({ value: o.code, label: o.label })),
+    suggestedCurrency: suggestCurrency(locale),
+    timeZones: timeZoneOptions(),
+  };
+
   return (
     <div
       className="mx-auto grid min-h-dvh w-full max-w-app content-start gap-4 px-4"
@@ -71,7 +83,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
           </p>
         ) : null}
         <FormError message={notice} />
-        <OnboardingForms initialMode={notice ? 'unirme' : 'crear'} />
+        <OnboardingForms initialMode={notice ? 'unirme' : 'crear'} where={where} />
       </main>
       <p className="footer-motto">Disciplina hoy, tranquilidad mañana</p>
     </div>

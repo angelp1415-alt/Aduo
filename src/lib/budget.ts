@@ -171,13 +171,12 @@ export function computeBudget(input: {
   return { groups, totals };
 }
 
-export const APP_TIME_ZONE = 'America/Santo_Domingo';
-
 /**
- * Primer dia del mes actual en la zona de RD (el servidor de Vercel corre en UTC:
- * sin esto, el 30 a las 21:00 en RD ya seria "el mes siguiente").
+ * Primer dia del mes actual en la zona horaria de la PAREJA (1500: couples.time_zone, de la sesion). El servidor
+ * de Vercel corre en UTC: sin esto, el 30 a las 21:00 en Santo Domingo ya seria "el mes siguiente".
+ * La zona es obligatoria: ningun calculo usa una zona fija.
  */
-export function currentMonth(now: Date = new Date(), timeZone: string = APP_TIME_ZONE): Date {
+export function currentMonth(timeZone: string, now: Date = new Date()): Date {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'numeric' }).formatToParts(now);
   const year = Number(parts.find((p) => p.type === 'year')?.value);
   const month = Number(parts.find((p) => p.type === 'month')?.value);

@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { BadgeCheck, Hourglass, PiggyBank, ShieldAlert, UserMinus, UserPlus, Users } from 'lucide-react';
+import { BadgeCheck, Globe, Hourglass, PiggyBank, ShieldAlert, UserMinus, UserPlus, Users } from 'lucide-react';
 import { PageHeader, PageMain } from '@/components/layout/PageHeader';
 import { currentMonth, monthLabel } from '@/lib/budget';
+import { currencyName, timeZoneLabel } from '@/lib/currency';
 import { pctInputValue } from '@/lib/finance';
 import { loadSettingsForMonth } from '@/lib/finance-data';
 import { incomesForMonth, monthIso } from '@/lib/income';
+import { getMoneyFormat } from '@/lib/money-server';
 import { completedMembers, memberLabel } from '@/lib/profile';
 import { requireMembership } from '@/lib/session';
 import { FinanceSettingsForm } from './FinanceSettingsForm';
@@ -18,10 +20,11 @@ export const metadata: Metadata = { title: 'Ajustes' };
  * "Tu pareja" lista SOLO a los miembros activos con su estado; quien salio aparece aparte, solo para dar contexto.
  */
 export default async function SettingsPage() {
-  const { supabase, coupleId, coupleName, members, formerMembers, user, profileCompleted } = await requireMembership();
+  const { supabase, coupleId, coupleName, couple, members, formerMembers, user, profileCompleted } = await requireMembership();
+  const money = await getMoneyFormat();
 
   // Fondo comun (1300): lo que rige HOY y los ingresos del mes en curso (los mismos que ya ve la pareja en Presupuesto).
-  const month = currentMonth();
+  const month = currentMonth(couple.timeZone);
   const monthStr = monthIso(month);
   const [settings, incomeRes] = await Promise.all([
     loadSettingsForMonth(supabase, coupleId, monthStr),
@@ -124,6 +127,31 @@ export default async function SettingsPage() {
               Completa tu nombre e ingreso para poder cambiar el fondo común.
             </p>
           )}
+        </section>
+
+        <section className="card grid gap-3" aria-labelledby="h-moneda">
+          <div className="flex items-center gap-3">
+            <span className="icon-box" aria-hidden="true">
+              <Globe size={24} />
+            </span>
+            <h2 id="h-moneda">Moneda y zona horaria</h2>
+          </div>
+          <dl className="grid gap-2">
+            <div>
+              <dt className="text-[13px] font-semibold text-muted">Moneda</dt>
+              <dd className="font-bold">
+                {currencyName(couple.currency, money.locale)} ({couple.currency}) · ejemplo {money.format(123_450)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[13px] font-semibold text-muted">Zona horaria</dt>
+              <dd className="font-bold">{timeZoneLabel(couple.timeZone)}</dd>
+            </div>
+          </dl>
+          <p className="text-[13px] font-semibold text-muted">
+            Se eligieron al crear la pareja y no se pueden cambiar después. Las cifras se muestran con los separadores
+            del idioma de tu navegador.
+          </p>
         </section>
 
         <section className="card grid gap-3" aria-labelledby="h-cuidado">

@@ -1,5 +1,6 @@
 'use client';
 
+import { useMoney } from '@/components/money/MoneyProvider';
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import { CalendarRange, ChevronDown, ClipboardList, OctagonAlert, Plus, Users } from 'lucide-react';
@@ -9,7 +10,6 @@ import { ProgressBar } from '@/components/ui/ProgressBar';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import type { Budget, BudgetCategory, BudgetGroup } from '@/lib/budget';
 import { appAlert, appConfirm, appToast } from '@/lib/dialogs';
-import { formatMoney } from '@/lib/money';
 import { CategoryIcon } from '@/components/ui/CategoryIcon';
 import { GROUP_ICONS } from '@/lib/icons';
 import { CategorySheet, type CategorySheetTarget } from './CategorySheet';
@@ -43,6 +43,7 @@ export function BudgetView({
   income: BudgetIncomeProps;
   fund: BudgetFundProps | null;
 }) {
+  const money = useMoney();
   const [category, setCategory] = useState<CategorySheetTarget | null>(null);
   // Remonta la hoja en cada apertura para limpiar el estado del formulario.
   const [sheetKey, setSheetKey] = useState(0);
@@ -66,7 +67,7 @@ export function BudgetView({
 
       {fund ? (
         <p className="rounded-md bg-accent-soft px-3 py-2 text-[13px] font-semibold">
-          Disponible para gastos ({fund.description}): {formatMoney(totals.availableCents)} de {formatMoney(fund.incomeCents)} de
+          Disponible para gastos ({fund.description}): {money.format(totals.availableCents)} de {money.format(fund.incomeCents)} de
           ingresos.{' '}
           <Link href="/ajustes#fondo-comun" className="inline-flex min-h-tap items-center font-bold text-accent">
             Cambiar en Ajustes
@@ -84,7 +85,7 @@ export function BudgetView({
           <div className="min-w-0 flex-1">
             <h2 id="h-vacio">Define tu presupuesto</h2>
             <p className="text-muted">
-              Todas las categorías están en RD$ 0. Abre un grupo, toca una categoría y escribe cuánto planean gastar al mes.
+              Todas las categorías están en {money.format(0)}. Abre un grupo, toca una categoría y escribe cuánto planean gastar al mes.
             </p>
           </div>
         </section>
@@ -136,6 +137,7 @@ function SummaryBar({
   surplusCents: number;
   overLabel: string;
 }) {
+  const money = useMoney();
   const over = surplusCents < 0;
   return (
     <section
@@ -160,7 +162,7 @@ function SummaryBar({
       </div>
       {over ? (
         <p className="col-span-3 text-[13px] font-bold text-danger" role="alert">
-          Te pasas {formatMoney(-surplusCents)} {overLabel}
+          Te pasas {money.format(-surplusCents)} {overLabel}
         </p>
       ) : null}
     </section>
@@ -254,6 +256,7 @@ function GroupAccordion({ group, onEdit }: { group: BudgetGroup; onEdit: (c: Bud
 }
 
 function CategoryRow({ category: c, onEdit }: { category: BudgetCategory; onEdit: () => void }) {
+  const money = useMoney();
   return (
     <button
       type="button"
@@ -277,14 +280,14 @@ function CategoryRow({ category: c, onEdit }: { category: BudgetCategory; onEdit
               ) : null}
             </strong>
             <span className="flex-none text-[13px] font-semibold">
-              <Money cents={c.spentCents} /> <span className="text-muted">/ {formatMoney(c.monthlyCents)}</span>
+              <Money cents={c.spentCents} /> <span className="text-muted">/ {money.format(c.monthlyCents)}</span>
             </span>
           </div>
           <div className="mt-0.5 flex items-center justify-between gap-2">
             {c.frequency === 'anual' ? (
               <span className="tag" title="El monto anual se divide entre 12 y se aparta cada mes">
                 <CalendarRange size={16} aria-hidden="true" />
-                Anual {formatMoney(c.plannedCents)} ÷ 12
+                Anual {money.format(c.plannedCents)} ÷ 12
               </span>
             ) : (
               <span />

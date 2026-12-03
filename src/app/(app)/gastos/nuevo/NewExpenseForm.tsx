@@ -3,12 +3,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, ChevronLeft, CircleAlert, Keyboard, LoaderCircle, Users } from 'lucide-react';
+import { useCoupleTimeZone, useMoney } from '@/components/money/MoneyProvider';
 import { CategoryIcon } from '@/components/ui/CategoryIcon';
 import { Select } from '@/components/ui/Select';
-import { addDays, shortDate, todayInRD } from '@/lib/dates';
+import { timeZoneLabel } from '@/lib/currency';
+import { addDays, shortDate, todayIn } from '@/lib/dates';
 import { appAlert, appToast, appUndoToast } from '@/lib/dialogs';
-import { displayAmount, pressKey, sanitizeAmount, type KeypadKey } from '@/lib/keypad';
-import { moneyAriaLabel, parseMoney } from '@/lib/money';
+import { displayAmount, fromLocaleTyping, pressKey, sanitizeAmount, toLocaleTyping, type KeypadKey } from '@/lib/keypad';
+import { parseAmount } from '@/lib/money';
 import { EXPENSE_MIN_DATE } from '@/lib/validation';
 import {
   createExpenseAction,
@@ -77,6 +79,11 @@ export function NewExpenseForm({
 }) {
   const router = useRouter();
   const ids = useId();
+  // El teclado guarda el monto en forma CANONICA ("1250.5", punto decimal); solo se muestra con los separadores del
+  // locale y se envia al servidor en el formato del locale (money.input), que es lo que parsea la accion.
+  const money = useMoney();
+  const timeZone = useCoupleTimeZone();
+  const decimal = money.decimalSeparator;
   const [amount, setAmount] = useState('');
   const [systemKeyboard, setSystemKeyboard] = useState(false);
   const [categoryId, setCategoryId] = useState('');
@@ -103,12 +110,13 @@ export function NewExpenseForm({
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
-      if (/^[0-9]$/.test(e.key) || e.key === '.') setAmount((a) => pressKey(a, e.key as KeypadKey));
+      if (/^[0-9]$/.test(e.key)) setAmount((a) => pressKey(a, e.key as KeypadKey));
+      else if (e.key === '.' || e.key === decimal) setAmount((a) => pressKey(a, '.'));
       else if (e.key === 'Backspace') setAmount((a) => pressKey(a, 'del'));
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [systemKeyboard]);
+  }, [systemKeyboard, decimal]);
 
   const visible = useMemo(() => {
     if (categories.length <= VISIBLE_CHIPS + 1) return categories;
@@ -119,13 +127,13 @@ export function NewExpenseForm({
   }, [categories, categoryId]);
   const hasMore = categories.length > VISIBLE_CHIPS + 1;
 
-  const parsed = parseMoney(amount === '' ? '' : amount.endsWith('.') ? amount.slice(0, -1) : amount);
+  const parsed = parseAmount(amount === '' ? '' : amount.endsWith('.') ? amount.slice(0, -1) : amount, { decimal: '.' });
   const amountCents = parsed.ok ? parsed.cents : 0;
   const ready = amountCents > 0 && categoryId !== '' && !saving;
 
   const spentOn = (): string => {
-    if (dateChoice === 'hoy') return todayInRD(); // hora de RD, calculada en la app
-    if (dateChoice === 'ayer') return addDays(todayInRD(), -1);
+    if (dateChoice === 'hoy') return todayIn(timeZone); // zona de la pareja, calculada en la app
+    if (dateChoice === 'ayer') return addDays(todayIn(timeZone), -1);
     return customDate;
   };
 
@@ -144,7 +152,7 @@ export function NewExpenseForm({
     let result: ExpenseActionResult;
     try {
       result = await createExpenseAction({
-        amount: amount.endsWith('.') ? amount.slice(0, -1) : amount,
+        amount: money.input(amountCents),
         categoryId,
         paidBy,
         spentOn: spentOn(),
@@ -191,7 +199,7 @@ export function NewExpenseForm({
         {systemKeyboard ? (
           <div className="py-3">
             <label className="sr-only" htmlFor={`${ids}-monto`}>
-              Monto en pesos
+              Monto ({money.symbol})
             </label>
             <input
               id={`${ids}-monto`}
@@ -199,8 +207,8 @@ export function NewExpenseForm({
               inputMode="decimal"
               autoComplete="off"
               placeholder="0"
-              value={amount}
-              onChange={(e) => setAmount(sanitizeAmount(e.target.value))}
+              value={toLocaleTyping(amount, decimal)}
+              onChange={(e) => setAmount(sanitizeAmount(fromLocaleTyping(e.target.value, decimal)))}
               aria-invalid={errors.amount ? true : undefined}
               aria-describedby={errors.amount ? amountErrorId : undefined}
               autoFocus
@@ -208,9 +216,9 @@ export function NewExpenseForm({
           </div>
         ) : (
           <div className="amount" role="status" aria-labelledby={`${ids}-l-monto`}>
-            <small aria-hidden="true">RD$</small>
-            <span aria-label={moneyAriaLabel(amountCents)} className={amount === '' ? 'text-muted' : undefined}>
-              <span aria-hidden="true">{displayAmount(amount)}</span>
+            <small aria-hidden="true">{money.symbol}</small>
+            <span aria-label={money.ariaLabel(amountCents)} className={amount === '' ? 'text-muted' : undefined}>
+              <span aria-hidden="true">{displayAmount(amount, decimal)}</span>
             </span>
           </div>
         )}
@@ -227,10 +235,10 @@ export function NewExpenseForm({
               <button
                 key={k}
                 type="button"
-                aria-label={k === 'del' ? 'Borrar último dígito' : k === '.' ? 'Punto decimal' : k}
+                aria-label={k === 'del' ? 'Borrar último dígito' : k === '.' ? (decimal === ',' ? 'Coma decimal' : 'Punto decimal') : k}
                 onClick={() => setAmount((a) => pressKey(a, k))}
               >
-                {k === 'del' ? <ChevronLeft size={28} className="mx-auto" aria-hidden="true" /> : k}
+                {k === 'del' ? <ChevronLeft size={28} className="mx-auto" aria-hidden="true" /> : k === '.' ? decimal : k}
               </button>
             ))}
           </div>
@@ -340,7 +348,7 @@ export function NewExpenseForm({
             ))}
           </div>
           <p className="mt-1.5 text-[13px] font-semibold text-muted">
-            {dateChoice === 'otra' ? null : `Se anota el ${shortDate(dateChoice === 'hoy' ? today : addDays(today, -1))} (hora de República Dominicana).`}
+            {dateChoice === 'otra' ? null : `Se anota el ${shortDate(dateChoice === 'hoy' ? today : addDays(today, -1))} (hora de ${timeZoneLabel(timeZone)}).`}
           </p>
           {dateChoice === 'otra' ? (
             <div className="mt-2">

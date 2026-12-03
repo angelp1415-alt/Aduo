@@ -5,6 +5,7 @@ import type { ActionState } from '@/lib/action-state';
 import { rpcErrorMessage } from '@/lib/errors';
 import { freezePastMonthsBeforeIncomeChange } from '@/lib/income-freeze';
 import { fromCents, toCents } from '@/lib/money';
+import { getMoneyFormat } from '@/lib/money-server';
 import { profilePrefill, profileRedirect } from '@/lib/profile';
 import { getMembership, getUser } from '@/lib/session';
 import { fieldErrors, formToObject, profileSchema } from '@/lib/validation';
@@ -27,7 +28,8 @@ export async function completeProfileAction(
 ): Promise<ActionState<ProfileField>> {
   const raw = formToObject(form);
   const values = { displayName: raw.displayName ?? '', income: raw.income ?? '' };
-  const parsed = profileSchema.safeParse(raw);
+  // Monto en la moneda de la pareja a la que ya pertenece + locale de la peticion (igual que el formulario).
+  const parsed = profileSchema(await getMoneyFormat()).safeParse(raw);
   if (!parsed.success) return { fieldErrors: fieldErrors<ProfileField>(parsed.error), values };
 
   const { supabase, user } = await getUser();
@@ -38,13 +40,14 @@ export async function completeProfileAction(
   // Perfil ya completo: no se vuelve a escribir (evita pisar el ingreso y el error de transicion).
   if (profileRedirect(membership.profileCompleted, 'profile')) redirect('/');
 
-  const { me, coupleId } = membership;
+  const { me, coupleId, couple } = membership;
   if (profilePrefill(me)) {
     const freezeError = await freezePastMonthsBeforeIncomeChange(supabase, {
       coupleId,
       userId: user.id,
       oldCents: toCents(me.monthly_income),
       newCents: parsed.data.income,
+      timeZone: couple.timeZone,
     });
     if (freezeError) return { error: freezeError, values };
   }

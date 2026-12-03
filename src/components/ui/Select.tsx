@@ -23,6 +23,7 @@ export function Select({
   value,
   onChange,
   searchable = false,
+  maxOptions = 200,
   error,
 }: {
   id: string;
@@ -32,15 +33,22 @@ export function Select({
   value: string;
   onChange?: (value: string) => void;
   searchable?: boolean;
+  /** Cuantas opciones pinta el desplegable a la vez (las demas se encuentran buscando). */
+  maxOptions?: number;
   error?: string;
 }) {
   const selectRef = useRef<HTMLSelectElement>(null);
   const tsRef = useRef<TomSelectType | null>(null);
   const onChangeRef = useRef(onChange);
+  const valueRef = useRef(value);
 
   useEffect(() => {
     onChangeRef.current = onChange;
   }, [onChange]);
+
+  useEffect(() => {
+    valueRef.current = value;
+  }, [value]);
 
   useEffect(() => {
     const el = selectRef.current;
@@ -51,12 +59,14 @@ export function Select({
       tsRef.current = new TomSelect(el, {
         controlInput: searchable ? undefined : null,
         allowEmptyOption: false,
-        maxOptions: 200,
+        maxOptions,
         render: {
           no_results: () => '<div class="no-results">Sin resultados</div>',
         },
         onChange: (v: string | string[]) => onChangeRef.current?.(Array.isArray(v) ? (v[0] ?? '') : v),
       });
+      // Si el valor cambio mientras se cargaba Tom Select (p. ej. una sugerencia calculada tras montar), se aplica ahora.
+      if (tsRef.current.getValue() !== valueRef.current) tsRef.current.setValue(valueRef.current, true);
     });
     return () => {
       cancelled = true;
@@ -64,7 +74,7 @@ export function Select({
       tsRef.current = null;
     };
     // Tom Select se inicializa una sola vez por montaje; las opciones se sincronizan abajo.
-  }, [searchable]);
+  }, [searchable, maxOptions]);
 
   useEffect(() => {
     const ts = tsRef.current;

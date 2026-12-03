@@ -47,7 +47,7 @@ export async function leaveCoupleAction(): Promise<{ error: string } | void> {
 export type FinanceField = 'contributionPct' | 'splitMode';
 
 /**
- * Guarda el aporte % y/o el modo de reparto DESDE EL MES ACTUAL (la BD calcula el mes en America/Santo_Domingo).
+ * Guarda el aporte % y/o el modo de reparto DESDE EL MES ACTUAL (la BD calcula el mes con la zona de la pareja, 1500).
  * - Identidad por sesion (requireMembership: sesion + pareja + perfil completo). La RPC no recibe couple_id.
  * - Revalida con zod y compara con lo vigente HOY: manda a la RPC SOLO los campos que cambiaron (NULL conserva el otro).
  * - Sin cambios => no llama a la RPC (evita nothing_to_change y filas inutiles) y avisa amablemente.
@@ -57,8 +57,8 @@ export async function saveFinanceSettingsAction(input: unknown): Promise<ActionS
   const parsed = financeSettingsSchema.safeParse(input);
   if (!parsed.success) return { fieldErrors: fieldErrors<FinanceField>(parsed.error) };
 
-  const { supabase, coupleId } = await requireMembership();
-  const month = monthIso(currentMonth());
+  const { supabase, coupleId, couple } = await requireMembership();
+  const month = monthIso(currentMonth(couple.timeZone));
   let current;
   try {
     current = await loadSettingsForMonth(supabase, coupleId, month);

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { PiggyBank, Receipt, Scale, UserCheck, UserMinus, UserPlus, Wallet, X, type LucideIcon } from 'lucide-react';
+import { useMoney } from '@/components/money/MoneyProvider';
 import { createClient } from '@/lib/supabase/client';
 import { LEFT_REDIRECT_PATH } from '@/lib/leave-couple';
 import {
@@ -49,6 +50,7 @@ interface Toast {
  */
 export function RealtimeProvider({ coupleId, userId }: { coupleId: string; userId: string }) {
   const router = useRouter();
+  const money = useMoney();
   const [toasts, setToasts] = useState<Toast[]>([]);
   const nextId = useRef(0);
   const toastTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
@@ -63,13 +65,13 @@ export function RealtimeProvider({ coupleId, userId }: { coupleId: string; userI
   const pushToast = useCallback(
     (evt: RealtimeEvent) => {
       const id = ++nextId.current;
-      setToasts((list) => [...list, { id, text: realtimeMessage(evt), icon: ICONS[evt.type] }].slice(-MAX_TOASTS));
+      setToasts((list) => [...list, { id, text: realtimeMessage(evt, money), icon: ICONS[evt.type] }].slice(-MAX_TOASTS));
       toastTimers.current.set(
         id,
         setTimeout(() => dismiss(id), TOAST_MS),
       );
     },
-    [dismiss],
+    [dismiss, money],
   );
 
   useEffect(() => {

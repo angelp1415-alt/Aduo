@@ -16,6 +16,10 @@ const RPC_MESSAGES: Record<string, string> = {
   profile_incomplete: 'Completa tu nombre e ingreso antes de cambiar el fondo común.',
   nothing_to_change: 'No hay cambios que guardar',
   too_many_attempts: 'Demasiados intentos con códigos incorrectos. Espera 15 minutos e inténtalo de nuevo.',
+  // 1500: moneda y zona horaria de la pareja (22023 / 23514).
+  invalid_currency: 'Esa moneda no está disponible. Elige una moneda de la lista (con 2 decimales).',
+  invalid_time_zone: 'Esa zona horaria no es válida. Elige una zona de la lista.',
+  currency_immutable: 'La moneda y la zona horaria de la pareja no se pueden cambiar después de crearla.',
 };
 
 const AUTH_MESSAGES: Record<string, string> = {
@@ -42,6 +46,8 @@ export function rpcErrorMessage(error: ErrorLike | null | undefined): string {
   if (key in RPC_MESSAGES) return RPC_MESSAGES[key] ?? GENERIC_ERROR;
   // check_violation del trigger de max 2 miembros
   if (key.includes('couple_full')) return RPC_MESSAGES.couple_full ?? GENERIC_ERROR;
+  // check_violation (23514) del trigger de 1500: moneda/zona inmutables
+  if (key.includes('currency_immutable')) return RPC_MESSAGES.currency_immutable ?? GENERIC_ERROR;
   // check_violation (23514) del trigger de 0900 sobre profile_completed
   if (key.includes('invalid_profile_transition')) {
     return RPC_MESSAGES.invalid_profile_transition ?? GENERIC_ERROR;
@@ -62,6 +68,8 @@ export const PAYER_NOT_ACTIVE_MESSAGE = 'Esa persona ya no está en la pareja. E
 export function dbErrorMessage(error: ErrorLike | null | undefined): string {
   // check_violation (23514) con clave propia: se distingue del "valor no valido" generico.
   if (error?.message?.trim() === 'payer_not_active') return PAYER_NOT_ACTIVE_MESSAGE;
+  // 1500: un UPDATE de couples que intente cambiar moneda o zona.
+  if (error?.message?.includes('currency_immutable')) return RPC_MESSAGES.currency_immutable ?? GENERIC_ERROR;
   switch (error?.code) {
     case '23505':
       return 'Ya existe un elemento con ese nombre.';

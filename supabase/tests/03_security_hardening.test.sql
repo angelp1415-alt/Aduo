@@ -66,7 +66,7 @@ begin
   ---------------------------------------------------------------- 4) RPC: sin EXECUTE para anon
   assert not has_function_privilege('anon', 'public.accept_invitation(text)', 'EXECUTE'), 'anon ejecuta accept_invitation';
   assert not has_function_privilege('anon', 'public.create_invitation(integer)', 'EXECUTE'), 'anon ejecuta create_invitation';
-  assert not has_function_privilege('anon', 'public.create_couple(text,text,numeric)', 'EXECUTE'), 'anon ejecuta create_couple';
+  assert not has_function_privilege('anon', 'public.create_couple(text,text,numeric,text,text)', 'EXECUTE'), 'anon ejecuta create_couple';
   assert not has_function_privilege('authenticated', 'private.seed_couple_template(uuid)', 'EXECUTE'), 'seed expuesta';
 
   raise notice 'OK 03_security_hardening';

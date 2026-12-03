@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { UserRound } from 'lucide-react';
 import { LogoutButton } from '@/components/layout/LogoutButton';
-import { formatInput } from '@/lib/money';
+import { getMoneyFormat } from '@/lib/money-server';
 import { profilePrefill, profileRedirect } from '@/lib/profile';
 import { getMembership, getUser } from '@/lib/session';
 import { LeaveCoupleButton } from '../../(app)/ajustes/LeaveCoupleButton';
@@ -25,6 +25,7 @@ export default async function ProfilePage() {
   // Reingreso (1100): la fila reactivada conserva nombre e ingreso reales -> se preprellenan (se pueden cambiar).
   // Una fila nueva (nombre provisional "Pareja") no tiene nada que prellenar.
   const prefill = profilePrefill(membership.me);
+  const money = await getMoneyFormat();
 
   return (
     <div
@@ -53,7 +54,7 @@ export default async function ProfilePage() {
       </div>
       <main id="main">
         <ProfileForm
-          initialValues={prefill ? { displayName: prefill.displayName, income: formatInput(prefill.incomeCents) } : undefined}
+          initialValues={prefill ? { displayName: prefill.displayName, income: money.input(prefill.incomeCents) } : undefined}
           returning={prefill !== null}
         />
         {/* auditoria-05: quien entro por error (codigo equivocado) puede salir sin escribir su nombre ni su ingreso.

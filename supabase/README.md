@@ -22,6 +22,7 @@ Estado (0900 incluida): escrito, **no ejecutado** contra una BD real (revisar al
 | 12 | `20261202001200_expense_payer_active.sql` | **APLICADA y verificada (2026-12-02; tests 07-10 pasan contra la base real)** (auditoria-05, G10; encima de 0100..1100): trigger `BEFORE INSERT OR UPDATE OF paid_by` en `expenses`: un gasto nuevo o un cambio de pagador no puede ir a quien ya salio (`payer_not_active`, 23514). Editar un gasto viejo del exmiembro sin cambiar el pagador sigue permitido. Se aplica con `apply-1200.sql` (identico, verificado con `cmp`); prueba `tests/08_expense_payer_active.test.sql`; `verify.sql` chequeo 41 |
 | 13 | `20261202001300_finance_settings_and_shared_split.sql` | **APLICADA y verificada (2026-12-02; tests 07-10 pasan contra la base real)** (encima de 0100..1100; independiente de la 1200: no toca `expenses`): fondo comun (aporte %) + reparto de gastos compartidos. Tabla `couple_finance_settings` (una fila por mes), RPC `set_finance_settings(p_contribution_pct, p_split_mode)`, `categories.is_shared`, vista `v_monthly_shared_paid`, evento realtime `settings_changed`. Se aplica con `apply-1300.sql` (identico, verificado con `cmp`; 17 KB) o por partes con `apply-1300-partes/1..4` (en orden); prueba `tests/09_finance_settings.test.sql`; `verify.sql` chequeos 42-45 |
 | 14 | `20261202001400_shared_split_audit.sql` | **APLICADA y verificada (2026-12-02; tests 07-10 pasan contra la base real)** (auditoria-06; requiere la 1300): quien cambio que en el reparto. `categories.shared_changed_by/at` y `couple_finance_settings.updated_by` (los pone un trigger; clientes sin escritura) + evento realtime `category_shared_changed` (uno por sentencia: `op, couple_id, shared_count, unshared_count, category, actor_id, actor_name`). Se aplica con `apply-1400.sql` (identico, verificado con `cmp`; 9 KB); prueba `tests/10_shared_split_audit.test.sql`; `verify.sql` chequeos 46-48 |
+| 15 | `20261203001500_currency_and_time_zone.sql` | **APLICADA en DEV (aduo-dev); pendiente en produccion** (encima de 0100..1400): moneda y zona horaria POR PAREJA. `couples.currency` pasa de "solo DOP" a ISO 4217 de 2 decimales (CHECK `ck_couples_currency`), `couples.time_zone text not null default 'America/Santo_Domingo'` (CHECK de forma), trigger de inmutabilidad (`currency_immutable`), `create_couple` con 5 parametros (DROP de la firma vieja de 3) y `set_finance_settings` con el mes de la zona de la pareja. Se aplica con `apply-1500.sql` (identico, verificado con `cmp`; 13 KB) o por partes con `apply-1500-partes/1..3` (en orden); prueba `tests/11_currency_time_zone.test.sql`; `verify.sql` chequeos 49-52 |
 
 0800: con 0100..0700 ya aplicadas, pegar SOLO `migrations/20261201000800_money_integrity.sql` en el SQL Editor (o `supabase db push`)
 y después correr `tests/05_money_integrity.test.sql`. Todavía NO está en `apply-all.sql` (añadirla entre la 0700 y la 0900 cuando se apruebe).
@@ -35,6 +36,10 @@ si el editor se queja del tamano, las 4 partes de `supabase/apply-1300-partes/` 
 local/staging y `verify.sql` (chequeos 42-45). Con la 1300 aplicada el chequeo 3 de `verify.sql` (28 politicas) da false: pasa a 29 (la tabla nueva anade una
 politica SELECT); es esperado. Si se reaplica 0300 (revoca los grants por columna: se pierde `update (is_shared)` y el SELECT de la tabla/vista nuevas) o 0500/0600/0700,
 reaplicar la 1300. `apply-all.sql` NO incluye la 1300.
+1500 (moneda y zona por pareja, requiere 0100..1400): pegar `supabase/apply-1500.sql` en el SQL Editor (sin BEGIN/COMMIT; idempotente; 13 KB) o las 3 partes de
+`supabase/apply-1500-partes/` EN ORDEN. Aplicarla ANTES de desplegar la app nueva (la app vieja sigue funcionando: llama create_couple con 3 argumentos y los
+DEFAULT dan DOP / Santo Domingo). Despues `tests/11_currency_time_zone.test.sql` en local/staging/dev y `verify.sql` (chequeos 49-52; los 26, 29, 38 y 43 ya
+miran la firma nueva de 5 parametros). Tras aplicarla hay que regenerar `database.types.ts`. El DOWN esta comentado al final de la migracion.
 1400 (auditoria-06, requiere la 1300): pegar `supabase/apply-1400.sql` en el SQL Editor (sin BEGIN/COMMIT; idempotente; 9 KB, sin partes). Despues
 `tests/10_shared_split_audit.test.sql` en local/staging y `verify.sql` (chequeos 46-48). La app ya entiende `category_shared_changed` (antes de aplicar no llega).
 Si despues de la 1100 se reaplica 0300 (reescribe `is_couple_member` SIN `left_at`: un ex-miembro recuperaria acceso), 0400 (`create_invitation`),
@@ -96,7 +101,8 @@ Cada una imprime `OK ...` si todos los `assert` pasan.
 
 ```
 public.create_couple(p_name text default 'Nuestra pareja', p_display_name text default 'Yo',
-                     p_monthly_income numeric default 0) returns uuid          -- couple_id; siembra plantilla (montos en 0, desde 0700)
+                     p_monthly_income numeric default 0, p_currency text default 'DOP',
+                     p_time_zone text default 'America/Santo_Domingo') returns uuid  -- couple_id; siembra plantilla (montos en 0, desde 0700); 5 parametros desde 1500
 public.create_invitation(p_ttl_hours integer default 48)
                      returns table (code text, expires_at timestamptz)          -- codigo 10 chars, visible solo aqui
 public.accept_invitation(p_code text) returns uuid                              -- couple_id, o NULL si el codigo es invalido/usado/expirado (0600; desde 0900 el miembro nuevo entra con profile_completed = false; desde 1100 reactiva la fila si ya fue miembro de ESA pareja)
@@ -107,6 +113,12 @@ public.set_finance_settings(p_contribution_pct numeric default null,
 Desde 0700 `create_couple` ya NO inventa nombres: nombre de pareja o propio vacio/NULL => `invalid_name` (errcode 22023). La firma
 (`text, text, numeric`) no cambia; los DEFAULT de los parametros se conservan porque `CREATE OR REPLACE` no permite quitarlos
 (quitarlos = DROP + CREATE, args requeridos en `database.types.ts` y tests con `create_couple('x')` rotos). La app siempre envia los 3.
+Desde 1500 la firma es de 5 parametros (la de 3 se ELIMINA con DROP: dos sobrecargas con DEFAULT serian ambiguas para PostgREST). `p_currency` y
+`p_time_zone` tienen DEFAULT ('DOP' / 'America/Santo_Domingo') SOLO por compatibilidad con la app vieja durante el despliegue (en produccion la 1500 se
+aplica ANTES de desplegar la app nueva); cuando no quede ningun cliente viejo se pueden quitar con DROP + CREATE. La app nueva debe enviar los 5.
+Errores nuevos (22023): `invalid_currency` (no son 3 letras A-Z tras `upper(btrim())`, esta vacia/NULL, o es una moneda que no usa 2 decimales) e
+`invalid_time_zone` (no existe en `pg_timezone_names`; nombre exacto). Orden de validacion: `not_authenticated`, `already_in_couple`, `invalid_name`,
+`invalid_currency`, `invalid_time_zone`.
 Errores (mensaje): `invalid_name` (0700), `not_authenticated`, `already_in_couple`, `not_in_couple`, `couple_full`,
 `invalid_ttl`, `too_many_attempts` (5 fallos / 15 min por usuario, 0600). Desde 0600 `accept_invitation` ya NO lanza
 `invalid_or_expired_invitation`: devuelve NULL para que el intento fallido quede registrado.
@@ -219,7 +231,7 @@ aportes). Los gastos de categorias marcadas COMPARTIDAS se reparten segun un mod
   RLS: SELECT solo para miembros ACTIVOS (`is_couple_member`); sin INSERT/UPDATE/DELETE para clientes (ni grants ni politicas); `anon` sin nada.
 - **Valores efectivos para un mes M** (la app debe aplicar esta regla): la fila con mayor `effective_from <= M` (M = `YYYY-MM-01`); **sin fila => 100 y `off`**
   (un mes anterior a la primera fila tambien vale 100/`off`). Sin cifras precargadas: una pareja nueva no tiene filas.
-- Vigencia: los cambios valen desde el MES ACTUAL (America/Santo_Domingo) hacia adelante. Cada mes tiene su fila (append por mes); la RPC solo escribe la fila del mes
+- Vigencia: los cambios valen desde el MES ACTUAL (en la zona horaria de la pareja, `couples.time_zone`; antes de la 1500 era siempre America/Santo_Domingo) hacia adelante. Cada mes tiene su fila (append por mes); la RPC solo escribe la fila del mes
   actual (calculada en la BD, nunca por fecha del cliente), asi que los meses pasados conservan el ajuste con que se calcularon. Cambios dentro del mismo mes
   actualizan esa fila; el primer cambio de un mes nuevo crea una fila nueva (hereda lo vigente en el campo que no se envia).
 - `public.set_finance_settings(p_contribution_pct numeric default null, p_split_mode text default null) returns void`: SECURITY DEFINER, `search_path=''`, identidad solo
@@ -241,6 +253,18 @@ aportes). Los gastos de categorias marcadas COMPARTIDAS se reparten segun un mod
   vez de fiarse del payload. Un fallo de Realtime no revierte el cambio (WARNING).
 - App (pendiente): regenerar/actualizar `database.types.ts` (tabla, RPC con args opcionales, columna `is_shared`, vista), leer ajustes y `v_monthly_shared_paid`, funcion pura de balance,
   UI de ajuste y de marcar categorias, suscripcion a `settings_changed`.
+
+## Moneda y zona horaria por pareja (1500)
+- Cada pareja tiene UNA moneda (`couples.currency`, char(3)) y UNA zona (`couples.time_zone`, text), elegidas en `create_couple` y **inmutables** (v1, sin
+  conversion de monedas): el trigger `trg_couples_locale_immutable` (BEFORE UPDATE OF currency, time_zone) lanza `currency_immutable` (23514) para TODOS los
+  roles, duenio incluido; los clientes ya no tenian UPDATE sobre esas columnas (solo `name`, 0300) y no se amplia. Un UPDATE que reasigna el mismo valor pasa.
+- `ck_couples_currency`: `currency ~ '^[A-Z]{3}$'` y NO en JPY, KRW, CLP, ISK, UGX, VND, PYG, XOF, XAF, XPF, KMF, GNF, RWF, DJF, BIF, VUV, KWD, BHD, OMR, JOD,
+  TND, IQD, LYD (monedas que no usan 2 decimales: el esquema es numeric(12,2)). No hay lista blanca ISO: cualquier otro codigo de 3 letras se acepta.
+- `ck_couples_time_zone_shape`: longitud <= 64 y `^[A-Za-z0-9_+/-]+$` (solo la FORMA; la existencia se valida en la RPC contra `pg_timezone_names`).
+- Las parejas existentes quedan EXACTAMENTE como estaban: `DOP` y `America/Santo_Domingo` (el DEFAULT de la columna nueva rellena las filas).
+- Lectura: `couples` ya se lee por SELECT a nivel de tabla + politica `couples_select`; las columnas nuevas heredan ese privilegio (authenticated si, anon no).
+- `set_finance_settings` calcula el mes actual con `couples.time_zone` de la pareja (misma firma y errores que en 1300).
+- Las vistas `v_member_monthly_income` / `v_monthly_*` NO usan la zona de la pareja (ver REVISION seccion I).
 
 ## income_adjustments (0700)
 Ajustes de ingreso de un miembro en un mes: `(id, couple_id, member_id, month, kind, amount, label, note, created_by, created_at, updated_at)`.

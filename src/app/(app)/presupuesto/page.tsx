@@ -23,12 +23,14 @@ const HISTORY_MONTHS = 24;
 const MAX_MEMBERS = 2;
 
 export default async function BudgetPage({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
-  const [{ supabase, coupleId, members, user }, params] = await Promise.all([requireMembership(), searchParams]);
-  const month = parseMonthParam(params.mes);
+  const [{ supabase, coupleId, couple, members, user }, params] = await Promise.all([requireMembership(), searchParams]);
+  // Mes actual en la zona de la PAREJA (1500), no la del servidor.
+  const thisMonth = currentMonth(couple.timeZone);
+  const month = parseMonthParam(params.mes, thisMonth);
   const { start, end } = monthRange(month);
 
   const monthStr = monthIso(month);
-  const currentStr = monthIso(currentMonth());
+  const currentStr = monthIso(thisMonth);
 
   // Ingreso efectivo por persona y mes (0700): base + ajustes. Reemplaza al monthly_income fijo.
   // SEGURIDAD/INTEGRIDAD (auditoria-02 M-2): la vista crece con cada mes que tenga gastos o ajustes (meses 2000..2100) y

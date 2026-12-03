@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { X } from 'lucide-react';
 import { PageHeader, PageMain } from '@/components/layout/PageHeader';
-import { todayInRD } from '@/lib/dates';
+import { todayIn } from '@/lib/dates';
 import { orderByRecency } from '@/lib/expenses';
 import { completedMembers } from '@/lib/profile';
 import { requireMembership } from '@/lib/session';
@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: 'Nuevo gasto' };
 
 /** Agregar gasto (docs/diseno/01-pantallas.md "Pantalla 3"). Los datos se cargan filtrados por la pareja de la sesion. */
 export default async function NewExpensePage() {
-  const { supabase, coupleId, members, user } = await requireMembership();
+  const { supabase, coupleId, couple, members, user } = await requireMembership();
 
   const [groupsRes, categoriesRes, recentRes] = await Promise.all([
     supabase.from('budget_groups').select('id, name').eq('couple_id', coupleId),
@@ -54,7 +54,7 @@ export default async function NewExpensePage() {
         }
       />
       <PageMain>
-        <NewExpenseForm categories={categories} members={formMembers} today={todayInRD()} />
+        <NewExpenseForm categories={categories} members={formMembers} today={todayIn(couple.timeZone)} />
       </PageMain>
     </>
   );

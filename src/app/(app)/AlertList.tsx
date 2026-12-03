@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { OctagonAlert, TriangleAlert, X } from 'lucide-react';
-import { formatMoney } from '@/lib/money';
+import { useMoney } from '@/components/money/MoneyProvider';
 import type { CategoryAlert } from '@/lib/budget';
 
 const MAX_VISIBLE = 2;
@@ -14,6 +14,7 @@ const storageKey = (monthKey: string) => `pareja:alerts-dismissed:${monthKey}`;
  * simplemente reaparecen).
  */
 export function AlertList({ alerts, monthKey }: { alerts: CategoryAlert[]; monthKey: string }) {
+  const money = useMoney();
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [showAll, setShowAll] = useState(false);
 
@@ -61,8 +62,8 @@ export function AlertList({ alerts, monthKey }: { alerts: CategoryAlert[]; month
               <strong className="block">{over ? `${a.name} superó el 100%` : `${a.name} va en ${a.pct}%`}</strong>
               <span className="text-[15px]">
                 {over
-                  ? `Te pasaste ${formatMoney(a.excessCents)} este mes.`
-                  : `Quedan ${formatMoney(a.remainingCents)} del mes.`}
+                  ? `Te pasaste ${money.format(a.excessCents)} este mes.`
+                  : `Quedan ${money.format(a.remainingCents)} del mes.`}
               </span>
             </div>
             <button type="button" className="icon-btn -my-1" aria-label={`Descartar alerta de ${a.name}`} onClick={() => dismiss(a)}>

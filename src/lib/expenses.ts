@@ -1,5 +1,5 @@
 import { dashboardStatus, paidLabel, usagePct, type DisplayStatus } from './budget';
-import { formatMoney, type Cents } from './money';
+import type { Cents, MoneyFormat } from './money';
 
 /** Logica pura de gastos (testeada en expenses.test.ts). Todo en centavos. */
 
@@ -64,6 +64,8 @@ export function expenseToastMessage(
   categoryName: string,
   spentCents: Cents,
   plannedCents: Cents,
+  /** Formato de la pareja (moneda) para quien guarda (locale). */
+  money: Pick<MoneyFormat, 'format'>,
 ): { text: string; status: DisplayStatus } {
   const status = dashboardStatus(spentCents, plannedCents);
   const pct = usagePct(spentCents, plannedCents);
@@ -73,7 +75,7 @@ export function expenseToastMessage(
   const base = `Gasto guardado · ${categoryName} ${pct}%`;
   switch (status) {
     case 'over':
-      return { status, text: `${base}. Superaste el plan por ${formatMoney(spentCents - plannedCents)}` };
+      return { status, text: `${base}. Superaste el plan por ${money.format(spentCents - plannedCents)}` };
     case 'paid':
       return { status, text: `${base}. ${paidLabel(categoryName)}` };
     case 'warn':

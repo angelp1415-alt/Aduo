@@ -76,7 +76,7 @@ export function hundredthsToPct(hundredths: number): number {
   return hundredths / 100;
 }
 
-/** "50", "33.33", "12.5" (sin ceros sobrantes). Punto decimal, igual que formatMoney. */
+/** "50", "33.33", "12.5" (sin ceros sobrantes). Siempre punto decimal (no depende del locale; ver docs 1500). */
 export function formatPct(hundredths: number): string {
   const whole = Math.trunc(hundredths / 100);
   const frac = hundredths % 100;

@@ -1,6 +1,8 @@
 import { redirect } from 'next/navigation';
 import { AppShell } from '@/components/layout/AppShell';
+import { MoneyProvider } from '@/components/money/MoneyProvider';
 import { RealtimeProvider } from '@/components/realtime/RealtimeProvider';
+import { getMoneySettings } from '@/lib/money-server';
 import { profileRedirect } from '@/lib/profile';
 import { requireMembership } from '@/lib/session';
 
@@ -12,15 +14,20 @@ import { requireMembership } from '@/lib/session';
  * esta cacheado por request.
  * El tiempo real recibe coupleId/userId de la sesion validada en servidor (nunca de URL ni localStorage);
  * como el gate redirige antes de renderizar, no se monta mientras el perfil esta pendiente.
+ * MoneyProvider (1500): moneda y zona de la pareja (sesion) + locale de la peticion (Accept-Language), para que
+ * todo componente cliente formatee igual que el servidor.
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { coupleId, user, profileCompleted } = await requireMembership();
   const to = profileRedirect(profileCompleted, 'app');
   if (to) redirect(to);
+  const { currency, locale, timeZone } = await getMoneySettings();
   return (
-    <AppShell>
-      {children}
-      <RealtimeProvider coupleId={coupleId} userId={user.id} />
-    </AppShell>
+    <MoneyProvider currency={currency} locale={locale} timeZone={timeZone}>
+      <AppShell>
+        {children}
+        <RealtimeProvider coupleId={coupleId} userId={user.id} />
+      </AppShell>
+    </MoneyProvider>
   );
 }

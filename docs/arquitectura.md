@@ -49,7 +49,9 @@ src/
     income.ts      # ingreso efectivo por persona y mes, meses a congelar, copiar ajustes, historial (testeada)
     finance.ts     # 1300: fondo común (aporte %), disponible, reparto de gastos compartidos y balance; aritmética ENTERA con BigInt (testeada)
     finance-data.ts # 1300: lecturas de couple_finance_settings y v_monthly_shared_paid + loadSplitForMonth (server-only)
-    money.ts       # centavos enteros, parseMoney, formatMoney "RD$ 73,000", aria-labels
+    money.ts       # centavos enteros; makeMoneyFormat(currency, locale) -> MoneyFormat inmutable (format/ariaLabel/input/parse)
+    currency.ts    # 1500: monedas admitidas, sugerencias por región/zona, validación de zona IANA, Accept-Language -> locale, defaults defensivos
+    money-server.ts # 1500 (server-only): getRequestLocale / getMoneySettings / getMoneyFormat (sesión + Accept-Language)
     validation.ts  # esquemas zod compartidos cliente/servidor
     errors.ts      # mensajes en español para errores RPC/Auth/SQLSTATE (nunca mostrar el error crudo)
     session.ts     # getUser / getMembership / requireMembership (cacheados por request); members = ACTIVOS, formerMembers = quienes salieron
@@ -64,12 +66,12 @@ public/  manifest.webmanifest, icons/, sw.js, offline.html
 
 ## Convenciones
 
-- **Dinero**: siempre centavos enteros (`Cents`) en la app. Leer con `toCents(row.amount)`, escribir con `fromCents()`. Mostrar con `<Money cents>` (incluye aria-label "N pesos dominicanos").
+- **Dinero**: siempre centavos enteros (`Cents`) en la app. Leer con `toCents(row.amount)`, escribir con `fromCents()`. Mostrar con `<Money cents>` (cliente, usa `useMoney()`; aria-label "N pesos dominicanos" o el nombre de la moneda de la pareja). Server Components: `await getMoneyFormat()`. Ver "Moneda y zona horaria (migración 1500)".
 - **Totales**: `computeBudget()` replica `categories.monthly_amount` (anual = round(/12, 2)) y las vistas `v_monthly_*`. Estados: `<80%` ok, `80–99%` warn, `>=100%` over (`usageStatus`, comparación exacta).
-- **Fecha del gasto**: `todayInRD()` (`lib/dates.ts`) calcula "hoy" en `America/Santo_Domingo`; la app envia `spent_on` SIEMPRE explicito (el default `current_date` de la BD es UTC y a las 8 pm de RD ya seria "manana"). El servidor rechaza fechas futuras (segun hoy en RD).
+- **Fecha del gasto**: `todayIn(couple.timeZone)` (`lib/dates.ts`) calcula "hoy" en la zona de la PAREJA (1500); la app envia `spent_on` SIEMPRE explicito (el default `current_date` de la BD es UTC y a las 8 pm de Santo Domingo ya seria "manana"). El servidor rechaza fechas futuras (segun hoy en la zona de la pareja).
 - **Estados de uso (Dashboard)**: `dashboardStatus()` en `lib/budget.ts`: `<80%` En orden; `80%..<100%` Cerca del limite; **exactamente 100% = Pagado/Aportado** (plan cumplido, no es exceso); **solo >100% = Excedido**. Comparacion exacta en centavos. `usageStatus()` (Presupuesto) conserva `>=100%` = excedido: ver "Pendiente para Fury".
 - **Sobrante proyectado**: `projectedSurplusCents()` = ingreso - suma por categoria de `max(planeado, real)`.
-- **Mes**: `currentMonth()` usa `America/Santo_Domingo` (Vercel corre en UTC). Rango de gastos: `monthRange()` → `[start, end)` sobre `spent_on`.
+- **Mes**: `currentMonth(couple.timeZone)` usa la zona de la pareja (Vercel corre en UTC). No hay zona fija en ningún cálculo. Rango de gastos: `monthRange()` → `[start, end)` sobre `spent_on`.
 - **Datos**: Server Components leen con `requireMembership()` (devuelve `supabase`, `user`, `coupleId`, `members`). Mutaciones con Server Actions en `actions.ts` junto a la ruta: validan con zod, filtran por `couple_id` de la sesión (además de RLS), mapean errores con `lib/errors`, y `revalidatePath('/', 'layout')`.
 - **Formularios**: `useActionState` + `ActionState<K>` (`lib/action-state.ts`), `<Field>` (label visible, `aria-invalid`, `aria-describedby`), `<SubmitButton>` (deshabilitado + "Guardando..."). `noValidate` + validación zod en cliente opcional y SIEMPRE en servidor.
 - **UI**: solo `lucide-react` (sin emojis), `aria-hidden` en iconos decorativos, botones solo-icono con `aria-label`. Diálogos con `lib/dialogs` (si hay un `<Sheet>` abierto, SweetAlert2 se monta dentro del `<dialog>` para quedar encima). Selects con `<Select>` (Tom Select). Zonas táctiles ≥44px (`icon-btn`, `btn-sm`, `min-h-tap`).
@@ -312,5 +314,55 @@ Requiere 1300 aplicada y dos navegadores (A y B) con cuentas distintas, ambos co
 - **Acción masiva de grupo**: toca solo categorías **activas** (las inactivas están ocultas y tocarlas alteraría meses pasados sin aviso). Confirmar.
 - **Interruptor en la lista**: la lista de cada grupo muestra la etiqueta "Compartida" y la acción masiva; el interruptor individual está en la hoja de edición (no un interruptor por fila, para no anidar controles dentro del botón de fila). Confirmar si se quiere uno por fila.
 - **Miembros del mes**: el reparto usa los de `v_member_monthly_income` de ese mes, pero el disponible/ingresos de pantalla siguen usando los activos de hoy; en un mes pasado de alguien que ya salió ambos conjuntos pueden diferir. La vista tampoco filtra por fecha de ingreso (`joined_at`): quien entró este mes aparece en meses anteriores con actividad.
-- `couple_finance_settings` solo se escribe desde la RPC, pero la app asume que el mes de la BD y `currentMonth()` (zona America/Santo_Domingo) coinciden; en el cambio de mes puede haber una diferencia de milisegundos.
+- `couple_finance_settings` solo se escribe desde la RPC, pero la app asume que el mes de la BD y `currentMonth(couple.timeZone)` coinciden (desde 1500 ambos usan `couples.time_zone`); en el cambio de mes puede haber una diferencia de milisegundos.
 - Sin pruebas de integración contra Supabase real (RLS, grants por columna de `is_shared`, evento `settings_changed`): ver "Comprobación manual".
+
+## Moneda y zona horaria (migración 1500)
+
+Una **moneda** y una **zona horaria** por pareja, elegidas al **crear** la pareja (onboarding) e **inmutables** (v1). Quien se une las hereda. No hay conversión entre monedas.
+
+### Datos y contrato con la BD
+- `couples.currency` (ISO-4217 de 2 decimales; la BD excluye JPY KRW CLP ISK UGX VND PYG XOF XAF XPF KMF GNF RWF DJF BIF VUV KWD BHD OMR JOD TND IQD LYD) y `couples.time_zone` (IANA, NOT NULL, default `America/Santo_Domingo`). Las parejas existentes quedan en DOP + Santo Domingo.
+- `rpc('create_couple', { p_name, p_display_name, p_monthly_income, p_currency, p_time_zone })`: la app manda **siempre** `p_currency` y `p_time_zone` explícitos. Errores nuevos mapeados en `lib/errors.ts`: `invalid_currency`, `invalid_time_zone` (22023) y `currency_immutable` (23514, también si llega por un UPDATE directo).
+- `set_finance_settings` y las vistas calculan el mes en la BD con la zona de la pareja.
+- `session.ts` expone `membership.couple = { id, name, currency, timeZone }` (fila de `couples` de la pareja ACTIVA). **Defensivo**: si `currency` llega vacía/malformada cae a `DOP`; si `time_zone` llega vacía o no es una zona válida cae a `America/Santo_Domingo` (`normalizeCoupleSettings`, con test). Nada de la app falla por eso.
+
+### Formato: moneda de la PAREJA + idioma de CADA persona
+- `lib/money.ts`: `makeMoneyFormat(currency, locale)` devuelve un `MoneyFormat` **inmutable** (sin estado global): `format(cents, { decimals })`, `ariaLabel(cents)` (en español y con plural correcto: "1,000 pesos dominicanos", "1 peso dominicano"), `input(cents)` (valor editable sin miles, con el separador decimal del locale), `parse(texto)`, `symbol`, `decimalSeparator`.
+- **Compatibilidad**: DOP con `es-DO` produce EXACTAMENTE el texto histórico (`RD$ 1,000`, `RD$ 1,000.50`, `-RD$ 200`). Cualquier otra combinación usa la salida natural de `Intl.NumberFormat` (símbolo y separadores del locale), con los espacios no separables normalizados a espacio normal y dígitos latinos.
+- **Locale**: sale de la cabecera `Accept-Language` en el SERVIDOR (`getRequestLocale`, `resolveLocale`; por defecto `es-DO`) y se pasa al `MoneyProvider` (cliente) junto con `currency` y `timeZone`, así servidor y cliente pintan lo mismo. Los nombres (monedas, meses) siempre en español (`textLocale`): la UI solo está en español.
+- **Dónde**: `MoneyProvider` montado en `app/(app)/layout.tsx` y `app/onboarding/perfil/layout.tsx`. Componentes cliente: `useMoney()` / `useCoupleTimeZone()`. Server Components y Server Actions: `getMoneyFormat()` / `getMoneySettings()` (`lib/money-server.ts`). Funciones puras que formatean reciben el formato como parámetro: `realtimeMessage(evt, money)`, `expenseToastMessage(..., money)`, `BalanceCard money={...}`.
+- **Validación**: los esquemas con dinero son fábricas que reciben el formato (`categorySchema(money)`, `profileSchema(money)`, `expenseSchema(today, money)`, `incomeAdjustmentSchema(money)`, `updateIncomeSchema(money)`...). Cliente y servidor usan el mismo formato, así que validan igual. `createCoupleSchema(locale)` valida `currency` (lista admitida) y `timeZone` (IANA) y parsea el ingreso con la moneda elegida.
+- **parse**: el separador decimal es el del locale (si es `,` entonces `.` es de miles, y al revés); acepta el símbolo o el código de la moneda y espacios; sin signo (negativos rechazados); máximo 2 decimales; mismos límites que `numeric(12,2)`.
+- **Teclado de Nuevo gasto**: el monto sigue viviendo en forma canónica (`"1250.5"`, `lib/keypad.ts`); solo se MUESTRA con los separadores del locale (`displayAmount(raw, decimal)`, `toLocaleTyping`/`fromLocaleTyping` para el teclado del sistema) y se envía a la acción como `money.input(cents)`.
+
+### Onboarding y ajustes
+- Crear pareja: selectores (Tom Select con buscador) de **moneda** (todas las de `Intl.supportedValuesOf('currency')` que no estén excluidas, nombre con `Intl.DisplayNames` en español, ordenadas por nombre) y **zona** (`Intl.supportedValuesOf('timeZone')`). Las listas se calculan en el SERVIDOR (la versión de ICU del navegador puede dar otros nombres) y se pasan como datos.
+- Sugerencias: moneda por la región del locale (`Intl.Locale(locale).maximize().region` + tabla `REGION_CURRENCY`); zona por `Intl.DateTimeFormat().resolvedOptions().timeZone`, calculada **tras montar** (en el servidor sería la del servidor). Sin sugerencia el selector queda vacío y es obligatorio. Antes de crear, SweetAlert2 pide confirmar moneda y zona con el aviso "La moneda y la zona horaria no se pueden cambiar después".
+- Quien se une no elige nada; la pantalla de perfil muestra la moneda de la pareja en la etiqueta del ingreso y en la confirmación de ingreso 0.
+- `/ajustes`: sección de solo lectura "Moneda y zona horaria" (nombre, código, ejemplo de formato y zona) con la nota de que no se pueden cambiar.
+- Zona horaria: `todayIn(timeZone)`, `currentMonth(timeZone)`, `parseMonthParam(value, now)`, acciones de gastos, `income-freeze`, Ajustes, Presupuesto, Dashboard, Gastos, invitación (vencimiento) usan `couple.timeZone`. Ya no existen `APP_TIME_ZONE` ni `todayInRD`.
+
+### Limitaciones (decisiones de producto)
+- Una moneda por pareja, sin conversión; no se puede cambiar después (ni moneda ni zona).
+- Solo monedas de 2 decimales. Ojo: CLDR muestra algunas monedas ISO de 2 decimales sin decimales (COP, HUF, IDR, PKR...: `maximumFractionDigits` = 0). Se admiten igual que en la BD y la app las formatea con sus propios decimales (0 si el monto es entero, 2 si tiene centavos), así que no se pierden centavos. Por eso la lista NO se filtra por `maximumFractionDigits === 2` (solo se descarta lo que tenga más de 2), y COP sí aparece.
+- Solo español en la UI (sin traducciones): un navegador en inglés ve los separadores en inglés pero los textos en español.
+- El texto exacto depende de la versión de ICU (CLDR) del motor: Node en el servidor y el navegador podrían diferir en algún símbolo raro (riesgo de aviso de hidratación en esa cifra). DOP/es-DO no depende de ICU para el símbolo (es fijo).
+- Las vistas de la BD calculan el mes con la zona de la sesión/pareja; la app calcula el mes con `couple.timeZone`.
+- `Intl.supportedValuesOf('timeZone')` y `pg_timezone_names` no son idénticos: si se elige una zona que Postgres no conoce, `create_couple` responde `invalid_time_zone` y se muestra el mensaje.
+
+### Comprobación manual (pendiente: NO probado contra Supabase real)
+1. Aplicar la migración 1500 en DEV.
+2. Crear una pareja en **USD** con el navegador en inglés (`en-US`) y zona `America/New_York`: Inicio, Presupuesto y Gastos muestran `$1,250.50`; Ajustes muestra "Dólar estadounidense (USD)" y la zona; "Nuevo gasto" a las 23:30 de Nueva York se anota con la fecha de Nueva York.
+3. Crear otra pareja en **EUR** con el navegador en `es-ES` y zona `Europe/Madrid`: las cifras salen `1250,50 €`; escribir `1.250,50` en un ingreso guarda 1250.50; el teclado de Nuevo gasto muestra la coma decimal.
+4. Con la pareja en EUR, abrir la app en otro navegador en `es-DO`: la misma cifra sale `EUR 1,250.50` (moneda de la pareja, separadores de esa persona).
+5. Crear una pareja dejando la zona sugerida en otra zona distinta a la del dispositivo y verificar que "hoy" y el mes actual siguen la zona elegida (p. ej. cerca de medianoche).
+6. Pareja existente (DOP): todo sigue igual que antes (`RD$ 1,000`).
+7. Unirse a la pareja en USD con un código: el perfil pide "Tu ingreso mensual (US$)" (o `$` según el idioma) y no ofrece elegir moneda.
+8. Tiempo real: con la pareja en EUR, un gasto del otro miembro llega como "Ana agregó Comida 1250,50 €".
+
+### Pendiente para Fury (1500, cliente)
+- "Empieza con RD$ 500" (Metas, placeholder) ahora es `money.format(50 000 centavos)` en la moneda de la pareja: 500 tiene sentido en DOP pero no en todas las monedas (500 USD/EUR es mucho, 500 COP casi nada). Decidir el texto.
+- La lista de monedas incluye códigos de Intl poco útiles para una pareja (XDR, XSU...): la BD los acepta. ¿Se filtran?
+- El vencimiento del código de invitación ahora se muestra en la zona de la pareja (antes, en la del dispositivo).
+- Las etiquetas de las barras de progreso (lectores de pantalla) ahora nombran la moneda completa en ambos montos.

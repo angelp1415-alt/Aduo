@@ -207,10 +207,22 @@ describe('meses', () => {
     expect(monthRange(new Date(2026, 11, 31))).toEqual({ start: '2026-12-01', end: '2027-01-01' });
   });
 
-  it('currentMonth usa la hora de RD (UTC-4), no la del servidor', () => {
-    // 1 dic 02:00 UTC = 30 nov 22:00 en Santo Domingo
-    const m = currentMonth(new Date(Date.UTC(2026, 11, 1, 2, 0)));
-    expect([m.getFullYear(), m.getMonth(), m.getDate()]).toEqual([2026, 10, 1]);
+  it('currentMonth usa la zona de la pareja, no la del servidor', () => {
+    // 1 dic 02:00 UTC = 30 nov 22:00 en Santo Domingo, pero ya 1 dic 03:00 en Madrid
+    const now = new Date(Date.UTC(2026, 11, 1, 2, 0));
+    const rd = currentMonth('America/Santo_Domingo', now);
+    expect([rd.getFullYear(), rd.getMonth(), rd.getDate()]).toEqual([2026, 10, 1]);
+    const madrid = currentMonth('Europe/Madrid', now);
+    expect([madrid.getFullYear(), madrid.getMonth(), madrid.getDate()]).toEqual([2026, 11, 1]);
+  });
+
+  it('currentMonth: fin de año en zonas al este y al oeste de UTC', () => {
+    // 31 dic 2026 12:30 UTC: ya es 1 ene 2027 en Kiritimati (UTC+14), sigue siendo 2026 en Honolulu (UTC-10)
+    const now = new Date(Date.UTC(2026, 11, 31, 12, 30));
+    const east = currentMonth('Pacific/Kiritimati', now);
+    expect([east.getFullYear(), east.getMonth()]).toEqual([2027, 0]);
+    const west = currentMonth('Pacific/Honolulu', now);
+    expect([west.getFullYear(), west.getMonth()]).toEqual([2026, 11]);
   });
 
   it('monthLabel en español capitalizado', () => {

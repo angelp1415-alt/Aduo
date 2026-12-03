@@ -2,13 +2,25 @@ import 'server-only';
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import type { User } from '@supabase/supabase-js';
+import { normalizeCoupleSettings } from './currency';
 import { profileRedirect, splitMembers } from './profile';
 import { createClient, type ServerSupabase } from './supabase/server';
 import type { Tables } from './supabase/database.types';
 
+export interface CoupleInfo {
+  id: string;
+  name: string;
+  /** 1500: ISO-4217 de la pareja. Defensivo: vacio o malformado => 'DOP'. */
+  currency: string;
+  /** 1500: zona IANA de la pareja. Defensivo: vacia o invalida => 'America/Santo_Domingo'. */
+  timeZone: string;
+}
+
 export interface Membership {
   coupleId: string;
   coupleName: string;
+  /** Fila de couples de la pareja ACTIVA (moneda y zona inmutables, 1500). */
+  couple: CoupleInfo;
   me: Tables<'couple_members'>;
   /** false hasta que el miembro que se unió con un código complete nombre e ingreso (0900). */
   profileCompleted: boolean;
@@ -47,7 +59,7 @@ export const getMembership = cache(async (): Promise<Membership | null> => {
 
   const [{ data: members, error: membersError }, { data: couple, error: coupleError }] = await Promise.all([
     supabase.from('couple_members').select('*').eq('couple_id', mine.couple_id).order('joined_at'),
-    supabase.from('couples').select('id, name').eq('id', mine.couple_id).single(),
+    supabase.from('couples').select('id, name, currency, time_zone').eq('id', mine.couple_id).single(),
   ]);
   if (membersError || coupleError || !couple) throw new Error('No se pudo leer la pareja');
   // El que se queda puede leer las filas de quienes salieron (RLS 1100): se separan para no mezclarlas con los activos.
@@ -56,6 +68,7 @@ export const getMembership = cache(async (): Promise<Membership | null> => {
   return {
     coupleId: mine.couple_id,
     coupleName: couple.name,
+    couple: { id: couple.id, name: couple.name, ...normalizeCoupleSettings(couple) },
     me: mine,
     profileCompleted: mine.profile_completed,
     members: active.length > 0 ? active : [mine],

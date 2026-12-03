@@ -7,7 +7,7 @@
  */
 import { z } from 'zod';
 import { SPLIT_MODE_SHORT, formatPct, pctToHundredths, type SplitMode } from '@/lib/finance';
-import { formatMoney, toCents, type Cents } from '@/lib/money';
+import { toCents, type Cents, type MoneyFormat } from '@/lib/money';
 
 export const REALTIME_EVENTS = [
   'expense',
@@ -255,15 +255,18 @@ function short(text: string): string {
 
 const FALLBACK_NAME = 'Tu pareja';
 
-/** Texto plano del aviso (se pinta como texto: React lo escapa). */
-export function realtimeMessage(evt: RealtimeEvent): string {
+/**
+ * Texto plano del aviso (se pinta como texto: React lo escapa). `money` = formato de la pareja (moneda) para quien
+ * recibe el aviso (su locale): el payload no trae moneda y no se asume ninguna.
+ */
+export function realtimeMessage(evt: RealtimeEvent, money: Pick<MoneyFormat, 'format'>): string {
   switch (evt.type) {
     case 'expense': {
       const who = short(evt.actorName ?? FALLBACK_NAME);
       if (evt.op === 'UPDATE') return `${who} editó un gasto`;
       if (evt.op === 'DELETE') return `${who} borró un gasto`;
       const what = evt.category ? short(evt.category) : 'un gasto de';
-      return `${who} agregó ${what} ${formatMoney(evt.amountCents)}`;
+      return `${who} agregó ${what} ${money.format(evt.amountCents)}`;
     }
     case 'income_adjustment': {
       const who = short(evt.actorName ?? FALLBACK_NAME);
@@ -271,10 +274,10 @@ export function realtimeMessage(evt: RealtimeEvent): string {
       if (evt.op === 'DELETE') return `${who} borró un ajuste de su ingreso`;
       if (evt.kind === 'reemplazar') return `${who} cambió su ingreso del mes`;
       const label = evt.label ? `: ${short(evt.label)}` : '';
-      const money = formatMoney(Math.abs(evt.amountCents));
+      const amount = money.format(Math.abs(evt.amountCents));
       return evt.kind === 'sumar'
-        ? `${who} registró un ingreso extra${label} +${money}`
-        : `${who} registró un descuento${label} -${money}`;
+        ? `${who} registró un ingreso extra${label} +${amount}`
+        : `${who} registró un descuento${label} -${amount}`;
     }
     case 'member_joined':
       return evt.op === 'UPDATE'

@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useEffect, useRef, useState } from 'react';
+import { useMoney } from '@/components/money/MoneyProvider';
 import { Field, FormError } from '@/components/ui/Field';
 import { Select, type SelectOption } from '@/components/ui/Select';
 import { Sheet } from '@/components/ui/Sheet';
@@ -8,7 +9,6 @@ import { SubmitButton } from '@/components/ui/SubmitButton';
 import type { ActionState } from '@/lib/action-state';
 import { appConfirm, appToast } from '@/lib/dialogs';
 import type { AdjustmentKind } from '@/lib/income';
-import { formatInput } from '@/lib/money';
 import { INCOME_LABEL_MAX, INCOME_NOTE_MAX, incomeAdjustmentSchema } from '@/lib/validation';
 import { createIncomeAdjustmentAction, updateIncomeAdjustmentAction, type AdjustmentField } from './actions';
 
@@ -27,11 +27,13 @@ const KIND_OPTIONS: SelectOption[] = [
   { value: 'reemplazar', label: 'Reemplazar (otro ingreso base este mes)' },
 ];
 
-const KIND_HINT: Record<AdjustmentKind, string> = {
-  sumar: 'Se suma a tu ingreso de este mes.',
-  restar: 'Se resta de tu ingreso de este mes. El ingreso del mes nunca baja de RD$ 0.',
-  reemplazar: 'Tu ingreso base de este mes pasa a ser este monto. Solo puede haber uno por mes.',
-};
+/** `zero` = 0 en la moneda de la pareja ("RD$ 0", "0 €"). */
+const kindHint = (kind: AdjustmentKind, zero: string): string =>
+  ({
+    sumar: 'Se suma a tu ingreso de este mes.',
+    restar: `Se resta de tu ingreso de este mes. El ingreso del mes nunca baja de ${zero}.`,
+    reemplazar: 'Tu ingreso base de este mes pasa a ser este monto. Solo puede haber uno por mes.',
+  })[kind];
 
 /** Hoja para crear/editar MI ajuste de ingreso de un mes. El miembro lo pone el servidor (sesion). */
 export function AdjustmentSheet({
@@ -48,6 +50,7 @@ export function AdjustmentSheet({
   target: AdjustmentTarget | null;
   onClose: () => void;
 }) {
+  const money = useMoney();
   const editing = Boolean(target?.id);
   const [state, action] = useActionState<ActionState<AdjustmentField>, FormData>(
     editing ? updateIncomeAdjustmentAction : createIncomeAdjustmentAction,
@@ -67,7 +70,7 @@ export function AdjustmentSheet({
   }, [state]);
 
   const validate = (form: HTMLFormElement): boolean => {
-    const result = incomeAdjustmentSchema.safeParse(Object.fromEntries(new FormData(form).entries()));
+    const result = incomeAdjustmentSchema(money).safeParse(Object.fromEntries(new FormData(form).entries()));
     if (result.success) {
       setClientErrors({});
       return true;
@@ -125,7 +128,7 @@ export function AdjustmentSheet({
           onChange={(v) => setKind(v === 'restar' ? 'restar' : v === 'reemplazar' ? 'reemplazar' : 'sumar')}
           error={errors.kind}
         />
-        <p className="-mt-2 text-[13px] font-semibold text-muted">{KIND_HINT[kind]}</p>
+        <p className="-mt-2 text-[13px] font-semibold text-muted">{kindHint(kind, money.format(0))}</p>
         <Field
           id="adj-label"
           name="label"
@@ -140,11 +143,11 @@ export function AdjustmentSheet({
         <Field
           id="adj-amount"
           name="amount"
-          label="Monto (RD$)"
+          label={`Monto (${money.symbol})`}
           inputMode="decimal"
           autoComplete="off"
           placeholder="0"
-          defaultValue={target ? formatInput(target.amountCents) : undefined}
+          defaultValue={target ? money.input(target.amountCents) : undefined}
           hint="Escribe el monto sin signo; el tipo de ajuste define si suma o resta."
           error={errors.amount}
         />

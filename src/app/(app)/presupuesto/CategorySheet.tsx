@@ -1,5 +1,6 @@
 'use client';
 
+import { useMoney } from '@/components/money/MoneyProvider';
 import { useActionState, useEffect, useState, useTransition } from 'react';
 import { CalendarRange, Trash2 } from 'lucide-react';
 import { Field, FormError } from '@/components/ui/Field';
@@ -10,7 +11,6 @@ import { Toggle } from '@/components/ui/Toggle';
 import type { ActionState } from '@/lib/action-state';
 import { monthlyAmount, type BudgetCategory, type Frequency } from '@/lib/budget';
 import { appAlert, appConfirm, appToast } from '@/lib/dialogs';
-import { formatInput, formatMoney, parseMoney } from '@/lib/money';
 import { categorySchema } from '@/lib/validation';
 import {
   createCategoryAction,
@@ -37,13 +37,14 @@ export function CategorySheet({
   groups: SelectOption[];
   onClose: () => void;
 }) {
+  const money = useMoney();
   const editing = target.mode === 'edit' ? target.category : null;
   const [state, action] = useActionState<ActionState<CategoryField>, FormData>(
     editing ? updateCategoryAction : createCategoryAction,
     {},
   );
   const [frequency, setFrequency] = useState<Frequency>(editing?.frequency ?? 'mensual');
-  const [amount, setAmount] = useState(editing ? formatInput(editing.plannedCents) : '');
+  const [amount, setAmount] = useState(editing ? money.input(editing.plannedCents) : '');
   const [clientErrors, setClientErrors] = useState<Partial<Record<CategoryField, string>>>({});
   const [deleting, startDelete] = useTransition();
 
@@ -55,16 +56,16 @@ export function CategorySheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
 
-  const parsedAmount = parseMoney(amount);
+  const parsedAmount = money.parse(amount);
   const annualHint =
     frequency === 'anual' && parsedAmount.ok && parsedAmount.cents > 0
-      ? `${formatMoney(parsedAmount.cents)} al año = ${formatMoney(monthlyAmount(parsedAmount.cents, 'anual'))} por mes`
+      ? `${money.format(parsedAmount.cents)} al año = ${money.format(monthlyAmount(parsedAmount.cents, 'anual'))} por mes`
       : undefined;
 
   /** Validacion en cliente al enviar (el servidor revalida igual). */
   const validate = (form: HTMLFormElement): boolean => {
     const data = Object.fromEntries(new FormData(form).entries());
-    const result = categorySchema.safeParse(data);
+    const result = categorySchema(money).safeParse(data);
     if (result.success) {
       setClientErrors({});
       return true;
@@ -134,7 +135,7 @@ export function CategorySheet({
         <Field
           id="cat-amount"
           name="planned"
-          label={frequency === 'anual' ? 'Monto anual (RD$)' : 'Monto mensual (RD$)'}
+          label={frequency === 'anual' ? `Monto anual (${money.symbol})` : `Monto mensual (${money.symbol})`}
           inputMode="decimal"
           autoComplete="off"
           value={amount}

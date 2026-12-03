@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { makeMoneyFormat } from '@/lib/money';
 import { coupleTopic, isSelfLeave, parseRealtimeEvent, realtimeMessage, type RealtimeEvent } from './events';
+
+const DOP = makeMoneyFormat('DOP', 'es-DO');
 
 const COUPLE = '11111111-1111-4111-8111-111111111111';
 const OTHER_COUPLE = '22222222-2222-4222-8222-222222222222';
@@ -36,7 +39,7 @@ const income = (over: Record<string, unknown> = {}) => ({
 
 const parseMsg = (event: string, payload: unknown) => {
   const evt = parseRealtimeEvent(event, payload, session);
-  return evt ? realtimeMessage(evt) : null;
+  return evt ? realtimeMessage(evt, DOP) : null;
 };
 
 describe('coupleTopic', () => {
@@ -199,10 +202,20 @@ describe('realtimeMessage', () => {
       category: '<img src=x onerror=alert(1)>'.repeat(3),
       actorName: 'Ana',
     };
-    const msg = realtimeMessage(evt);
+    const msg = realtimeMessage(evt, DOP);
     expect(msg.startsWith('Ana agregó <img src=x')).toBe(true);
     expect(msg).toContain('…');
     expect(msg.endsWith('RD$ 1')).toBe(true);
+  });
+
+  it('usa la moneda de la pareja y el locale de quien recibe el aviso (1500)', () => {
+    const gasto = parseRealtimeEvent('expense', expense({ amount: 1250.5 }), session);
+    const extra = parseRealtimeEvent('income_adjustment', income({ kind: 'restar', label: 'Seguro', amount: 1200 }), session);
+    if (!gasto || !extra) throw new Error('evento descartado');
+    expect(realtimeMessage(gasto, makeMoneyFormat('USD', 'en-US'))).toBe('Ana agregó Comida $1,250.50');
+    expect(realtimeMessage(gasto, makeMoneyFormat('EUR', 'es-ES'))).toBe('Ana agregó Comida 1250,50 €');
+    expect(realtimeMessage(extra, makeMoneyFormat('MXN', 'es-MX'))).toBe('Ana registró un descuento: Seguro -$1,200');
+    expect(realtimeMessage(gasto, makeMoneyFormat('COP', 'es-CO'))).not.toContain('RD$');
   });
 });
 

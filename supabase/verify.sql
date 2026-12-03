@@ -1,6 +1,6 @@
 -- verify.sql: comprobaciones de SOLO LECTURA tras aplicar apply-all.sql (o apply-0700.sql / apply-0900.sql, o las
 -- migraciones 0100..0700; la 0800 de auditoria-02 es aparte: chequeo 27; la 0900 (tiempo real + perfil): chequeos 28-33;
--- la 1000 (guard de nombre, auditoria-03): chequeo 34; la 1100 (salir de la pareja, soft-leave): chequeos 35-40).
+-- la 1000 (guard de nombre, auditoria-03): chequeo 34; la 1100 (salir de la pareja, soft-leave): chequeos 35-40; 1300-1400: 41-48; la 1500 (moneda y zona por pareja): 49-52).
 -- Ninguna sentencia modifica datos ni esquema (solo SELECT sobre catalogos). Se puede correr en produccion.
 --
 -- USO EN EL SQL EDITOR DE SUPABASE: el editor muestra solo el resultado de la ULTIMA sentencia.
@@ -477,7 +477,7 @@ from (
          coalesce((select p.prosrc !~ '[0-9]+\.[0-9]+' and p.prosrc ~ '0::numeric'
                      from pg_proc p where p.oid = to_regprocedure('private.seed_couple_template(uuid)')), false)
          and coalesce((select p.prosrc like '%invalid_name%' and p.prosrc not like '%''Nuestra pareja''%'
-                         from pg_proc p where p.oid = to_regprocedure('public.create_couple(text,text,numeric)')), false),
+                         from pg_proc p where p.oid = to_regprocedure('public.create_couple(text,text,numeric,text,text)')), false),
          'plantilla sin montos (solo 0) y create_couple sin nombres inventados (0700)'
   union all
   select 27, 'dinero_sin_nan_y_vistas_sin_overflow (0800; false si 0800 no se aplico)',
@@ -513,7 +513,7 @@ from (
          and coalesce((select p.prosrc like '%profile_completed%' and p.prosrc like '%too_many_attempts%'
                          from pg_proc p where p.oid = to_regprocedure('public.accept_invitation(text)')), false)
          and coalesce((select p.prosrc like '%profile_completed%' and p.prosrc like '%invalid_name%'
-                         from pg_proc p where p.oid = to_regprocedure('public.create_couple(text,text,numeric)')), false),
+                         from pg_proc p where p.oid = to_regprocedure('public.create_couple(text,text,numeric,text,text)')), false),
          'trigger false->true activo; accept_invitation (conserva too_many_attempts) y create_couple fijan profile_completed'
   union all
   select 30, 'realtime_politica_privada_por_pareja (0900)',
@@ -600,7 +600,7 @@ from (
                          from pg_trigger t
                         where t.tgrelid = to_regclass('public.couple_members') and t.tgname = 'trg_couple_members_max2'
                           and not t.tgisinternal and t.tgenabled <> 'D'), false)
-         and coalesce((select p.prosrc like '%left_at is null%' from pg_proc p where p.oid = to_regprocedure('public.create_couple(text,text,numeric)')), false)
+         and coalesce((select p.prosrc like '%left_at is null%' from pg_proc p where p.oid = to_regprocedure('public.create_couple(text,text,numeric,text,text)')), false)
          and coalesce((select p.prosrc like '%left_at is null%' from pg_proc p where p.oid = to_regprocedure('public.create_invitation(integer)')), false)
          and coalesce((select p.prosrc like '%left_at is null%' and p.prosrc like '%too_many_attempts%' and p.prosrc like '%profile_completed%'
                          from pg_proc p where p.oid = to_regprocedure('public.accept_invitation(text)')), false),
@@ -669,12 +669,12 @@ from (
                           and coalesce(p.proconfig @> array['search_path=""'], false)
                           and p.proargnames = array['p_contribution_pct', 'p_split_mode']
                           and p.prosrc like '%not_in_couple%' and p.prosrc like '%invalid_contribution_pct%'
-                          and p.prosrc like '%invalid_split_mode%' and p.prosrc like '%America/Santo_Domingo%'
+                          and p.prosrc like '%invalid_split_mode%' and p.prosrc like '%c.time_zone%' and p.prosrc not like '%America/Santo_Domingo%'
                           and p.prosrc like '%for update%' and p.prosrc like '%left_at is null%'
                      from pg_proc p where p.oid = to_regprocedure('public.set_finance_settings(numeric,text)')), false)
          and not coalesce(has_function_privilege('anon', to_regprocedure('public.set_finance_settings(numeric,text)'), 'EXECUTE'), true)
          and coalesce(has_function_privilege('authenticated', to_regprocedure('public.set_finance_settings(numeric,text)'), 'EXECUTE'), false),
-         'false hasta aplicar la 1300: RPC void, SECURITY DEFINER, search_path vacio, identidad por auth.uid() (sin couple_id), mes en America/Santo_Domingo, bloqueo FOR UPDATE; anon sin EXECUTE'
+         'false hasta aplicar la 1300: RPC void, SECURITY DEFINER, search_path vacio, identidad por auth.uid() (sin couple_id), mes en la zona de la pareja (couples.time_zone; 1500), bloqueo FOR UPDATE; anon sin EXECUTE'
   union all
   select 44, 'categories_is_shared_y_vista_compartidos (1300)',
          exists (select 1 from pg_attribute a
@@ -746,5 +746,58 @@ from (
                               and not has_function_privilege('authenticated', p.oid, 'EXECUTE')
                          from pg_proc p where p.oid = to_regprocedure('private.rt_categories_shared_changed()')), false),
          'false hasta aplicar la 1400: evento category_shared_changed por sentencia (tablas de transicion), SECURITY DEFINER, search_path vacio, tolera fallo, sin EXECUTE'
+  union all
+  select 49, 'couples_currency_check_iso_2_decimales (1500)',
+         coalesce((select c.convalidated and pg_get_constraintdef(c.oid) like '%[A-Z]{3}%'
+                          and pg_get_constraintdef(c.oid) like '%JPY%' and pg_get_constraintdef(c.oid) like '%KWD%'
+                          and pg_get_constraintdef(c.oid) like '%LYD%'
+                     from pg_constraint c where c.conrelid = to_regclass('public.couples') and c.conname = 'ck_couples_currency'), false)
+         and not exists (select 1 from public.couples where currency in ('JPY','KRW','CLP','ISK','UGX','VND','PYG','XOF','XAF','XPF','KMF',
+                                                                          'GNF','RWF','DJF','BIF','VUV','KWD','BHD','OMR','JOD','TND','IQD','LYD')
+                            or currency !~ '^[A-Z]{3}$'),
+         'false hasta aplicar la 1500: ck_couples_currency validado (3 letras A-Z, sin monedas que no usan 2 decimales); ya no es = DOP; ninguna pareja viola'
+  union all
+  select 50, 'couples_time_zone_columna_y_forma (1500)',
+         exists (select 1 from pg_attribute a
+                  where a.attrelid = to_regclass('public.couples') and a.attname = 'time_zone' and not a.attisdropped
+                    and a.atttypid = 'text'::regtype and a.attnotnull
+                    and exists (select 1 from pg_attrdef d where d.adrelid = a.attrelid and d.adnum = a.attnum
+                                  and pg_get_expr(d.adbin, d.adrelid) = '''America/Santo_Domingo''::text'))
+         and coalesce((select c.convalidated and pg_get_constraintdef(c.oid) like '%64%' and pg_get_constraintdef(c.oid) like '%A-Za-z0-9_+/-%'
+                         from pg_constraint c where c.conrelid = to_regclass('public.couples') and c.conname = 'ck_couples_time_zone_shape'), false)
+         and not exists (select 1 from public.couples c2
+                          where not exists (select 1 from pg_catalog.pg_timezone_names z where z.name = c2.time_zone)),
+         'false hasta aplicar la 1500: time_zone text NOT NULL DEFAULT America/Santo_Domingo, CHECK de forma validado, toda pareja con una zona que existe en pg_timezone_names'
+  union all
+  select 51, 'moneda_y_zona_inmutables_y_legibles (1500)',
+         coalesce((select pg_get_triggerdef(t.oid) ilike '%BEFORE UPDATE OF currency, time_zone ON public.couples%'
+                     from pg_trigger t where t.tgrelid = to_regclass('public.couples') and t.tgname = 'trg_couples_locale_immutable'
+                      and not t.tgisinternal and t.tgenabled <> 'D'), false)
+         and coalesce((select not p.prosecdef and coalesce(p.proconfig @> array['search_path=""'], false)
+                              and p.prosrc like '%currency_immutable%'
+                              and not has_function_privilege('anon', p.oid, 'EXECUTE')
+                              and not has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                         from pg_proc p where p.oid = to_regprocedure('private.guard_couple_locale_immutable()')), false)
+         and (select count(*) from pg_attribute a
+               where a.attrelid = to_regclass('public.couples') and a.attname in ('currency', 'time_zone') and not a.attisdropped
+                 and has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT')
+                 and not has_column_privilege('anon', a.attrelid, a.attnum, 'SELECT')
+                 and not has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE')
+                 and not has_column_privilege('authenticated', a.attrelid, a.attnum, 'INSERT')) = 2,
+         'false hasta aplicar la 1500: trigger BEFORE UPDATE OF currency, time_zone (para todos los roles); currency/time_zone legibles por authenticated, no por anon, y sin UPDATE/INSERT para clientes'
+  union all
+  select 52, 'create_couple_5_parametros_unica_sobrecarga (1500)',
+         (select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'create_couple') = 1
+         and to_regprocedure('public.create_couple(text,text,numeric)') is null
+         and coalesce((select pg_get_function_identity_arguments(p.oid)
+                                = 'p_name text, p_display_name text, p_monthly_income numeric, p_currency text, p_time_zone text'
+                              and p.pronargdefaults = 5 and p.prorettype = 'uuid'::regtype and p.prosecdef
+                              and coalesce(p.proconfig @> array['search_path=""'], false)
+                              and p.prosrc like '%invalid_currency%' and p.prosrc like '%invalid_time_zone%'
+                              and (p.prosrc like '%pg_catalog.pg_timezone_names%' or p.prosrc like '%private.time_zone_names%')  -- 1600
+                              and not has_function_privilege('anon', p.oid, 'EXECUTE')
+                              and has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                         from pg_proc p where p.oid = to_regprocedure('public.create_couple(text,text,numeric,text,text)')), false),
+         'false hasta aplicar la 1500: una sola create_couple (5 parametros con DEFAULT solo por compatibilidad con la app vieja), DEFINER, search_path vacio, valida moneda y zona, anon sin EXECUTE'
 ) r
 order by n;

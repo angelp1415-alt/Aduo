@@ -48,3 +48,21 @@ describe('rpcErrorMessage: fondo comun y reparto (1300)', () => {
     expect(rpcErrorMessage({ message: 'secreto interno', code: 'XX000' })).toBe('Algo salió mal. Intenta de nuevo.');
   });
 });
+
+describe('moneda y zona horaria (1500)', () => {
+  it('invalid_currency e invalid_time_zone (22023) tienen mensaje propio, no el de "nombres"', () => {
+    expect(rpcErrorMessage({ message: 'invalid_currency', code: '22023' })).toBe(
+      'Esa moneda no está disponible. Elige una moneda de la lista (con 2 decimales).',
+    );
+    expect(rpcErrorMessage({ message: 'invalid_time_zone', code: '22023' })).toBe(
+      'Esa zona horaria no es válida. Elige una zona de la lista.',
+    );
+  });
+
+  it('currency_immutable (23514) por RPC o por UPDATE directo', () => {
+    const msg = 'La moneda y la zona horaria de la pareja no se pueden cambiar después de crearla.';
+    expect(rpcErrorMessage({ message: 'currency_immutable', code: '23514' })).toBe(msg);
+    expect(dbErrorMessage({ message: 'currency_immutable', code: '23514' })).toBe(msg);
+    expect(dbErrorMessage({ message: 'otro check', code: '23514' })).toBe('Algún valor no es válido.');
+  });
+});

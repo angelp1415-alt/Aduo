@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useRef, useState } from 'react';
+import { useMoney } from '@/components/money/MoneyProvider';
 import { Field, FormError } from '@/components/ui/Field';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import type { ActionState } from '@/lib/action-state';
@@ -22,6 +23,7 @@ export function ProfileForm({
   initialValues?: { displayName: string; income: string };
   returning?: boolean;
 }) {
+  const money = useMoney();
   const [state, action] = useActionState<ActionState<ProfileField>, FormData>(completeProfileAction, {});
   const [clientErrors, setClientErrors] = useState<Partial<Record<ProfileField, string>>>({});
   const confirmed = useRef(false);
@@ -34,15 +36,16 @@ export function ProfileForm({
     }
     event.preventDefault();
     const form = event.currentTarget;
-    const parsed = profileSchema.safeParse(formToObject(new FormData(form)));
+    const parsed = profileSchema(money).safeParse(formToObject(new FormData(form)));
     if (!parsed.success) {
       setClientErrors(fieldErrors<ProfileField>(parsed.error));
       return;
     }
     setClientErrors({});
     if (parsed.data.income === 0) {
-      const ok = await appConfirm('¿Seguro que tu ingreso es RD$ 0?', 'Puedes cambiarlo después en Presupuesto.', {
-        confirmText: 'Sí, es RD$ 0',
+      const zero = money.format(0);
+      const ok = await appConfirm(`¿Seguro que tu ingreso es ${zero}?`, 'Puedes cambiarlo después en Presupuesto.', {
+        confirmText: `Sí, es ${zero}`,
         cancelText: 'Revisar',
       });
       if (!ok) return;
@@ -71,7 +74,7 @@ export function ProfileForm({
       <Field
         id="income"
         name="income"
-        label="Tu ingreso mensual (RD$)"
+        label={`Tu ingreso mensual (${money.symbol})`}
         inputMode="decimal"
         autoComplete="off"
         placeholder="Escribe tu ingreso"

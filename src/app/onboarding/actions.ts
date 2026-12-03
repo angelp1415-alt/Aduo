@@ -4,11 +4,12 @@ import { redirect } from 'next/navigation';
 import type { ActionState } from '@/lib/action-state';
 import { rpcErrorMessage } from '@/lib/errors';
 import { fromCents } from '@/lib/money';
+import { getRequestLocale } from '@/lib/money-server';
 import { PROFILE_PATH } from '@/lib/profile';
 import { getUser } from '@/lib/session';
 import { createCoupleSchema, fieldErrors, formToObject, joinCoupleSchema } from '@/lib/validation';
 
-type CreateField = 'coupleName' | 'displayName' | 'income';
+type CreateField = 'coupleName' | 'displayName' | 'currency' | 'timeZone' | 'income';
 type JoinField = 'code';
 
 export async function createCoupleAction(
@@ -16,8 +17,15 @@ export async function createCoupleAction(
   form: FormData,
 ): Promise<ActionState<CreateField>> {
   const raw = formToObject(form);
-  const values = { coupleName: raw.coupleName ?? '', displayName: raw.displayName ?? '', income: raw.income ?? '' };
-  const parsed = createCoupleSchema.safeParse(raw);
+  const values = {
+    coupleName: raw.coupleName ?? '',
+    displayName: raw.displayName ?? '',
+    currency: raw.currency ?? '',
+    timeZone: raw.timeZone ?? '',
+    income: raw.income ?? '',
+  };
+  // 1500: moneda (ISO-4217 de 2 decimales) y zona IANA obligatorias; el ingreso se lee con el locale de la peticion.
+  const parsed = createCoupleSchema(await getRequestLocale()).safeParse(raw);
   if (!parsed.success) return { fieldErrors: fieldErrors<CreateField>(parsed.error), values };
 
   const { supabase, user } = await getUser();
@@ -27,6 +35,9 @@ export async function createCoupleAction(
     p_name: parsed.data.coupleName,
     p_display_name: parsed.data.displayName,
     p_monthly_income: fromCents(parsed.data.income),
+    // Siempre explicitos (los defaults de la BD solo existen por compatibilidad con clientes viejos).
+    p_currency: parsed.data.currency,
+    p_time_zone: parsed.data.timeZone,
   });
   if (error) {
     if (error.message === 'already_in_couple') redirect('/');

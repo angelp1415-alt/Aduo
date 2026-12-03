@@ -2,11 +2,11 @@
 
 import { useId, useState } from 'react';
 import { CircleAlert, LoaderCircle } from 'lucide-react';
+import { useMoney } from '@/components/money/MoneyProvider';
 import { FormError } from '@/components/ui/Field';
 import { Select } from '@/components/ui/Select';
 import { Sheet } from '@/components/ui/Sheet';
 import type { ExpenseItem } from '@/lib/expenses';
-import { formatInput, parseMoney } from '@/lib/money';
 import { memberLabel } from '@/lib/profile';
 import { EXPENSE_MIN_DATE } from '@/lib/validation';
 import { updateExpenseAction, type ExpenseField } from './actions';
@@ -29,7 +29,8 @@ export function EditExpenseSheet({
   onSaved: () => void;
 }) {
   const ids = useId();
-  const [amount, setAmount] = useState(formatInput(expense.amountCents));
+  const money = useMoney();
+  const [amount, setAmount] = useState(money.input(expense.amountCents));
   const [categoryId, setCategoryId] = useState(expense.categoryId);
   const [paidBy, setPaidBy] = useState(expense.paidBy);
   const [spentOn, setSpentOn] = useState(expense.spentOn);
@@ -49,9 +50,9 @@ export function EditExpenseSheet({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (saving) return;
-    const money = parseMoney(amount);
-    if (!money.ok || money.cents <= 0) {
-      setErrors({ amount: money.ok ? 'Ingresa un monto mayor a 0' : money.error });
+    const parsed = money.parse(amount);
+    if (!parsed.ok || parsed.cents <= 0) {
+      setErrors({ amount: parsed.ok ? 'Ingresa un monto mayor a 0' : parsed.error });
       return;
     }
     setSaving(true);
@@ -74,7 +75,7 @@ export function EditExpenseSheet({
 
         <div>
           <label className="label" htmlFor={`${ids}-monto`}>
-            Monto (RD$)
+            Monto ({money.symbol})
           </label>
           <input
             id={`${ids}-monto`}

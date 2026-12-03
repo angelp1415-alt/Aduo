@@ -12,7 +12,7 @@ export default function GoalsPage() {
       <PageMain>
         <div className="card grid justify-items-center gap-2 py-8 text-center">
           <PiggyBank size={40} className="text-accent" aria-hidden="true" />
-          <p className="font-bold">Empieza con RD$ 500.</p>
+          <p className="font-bold">Empieza con una meta pequeña y constante.</p>
           <p className="text-muted">Ahorra, aunque sea poco.</p>
         </div>
       </PageMain>

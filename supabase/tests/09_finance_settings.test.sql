@@ -68,9 +68,9 @@ begin
   assert (select p.pronargs = 2 and p.prorettype = 'void'::regtype and p.prosecdef
                  and coalesce(p.proconfig @> array['search_path=""'], false)
                  and p.proargnames = array['p_contribution_pct', 'p_split_mode']
-                 and p.prosrc like '%for update%' and p.prosrc like '%America/Santo_Domingo%'
+                 and p.prosrc like '%for update%' and p.prosrc like '%time_zone%'
             from pg_proc p where p.oid = 'public.set_finance_settings(numeric,text)'::regprocedure),
-         'set_finance_settings: void, DEFINER, search_path vacio, sin couple_id, con bloqueo y zona de RD';
+         'set_finance_settings: void, DEFINER, search_path vacio, sin couple_id, con bloqueo y zona de la pareja (1500)';
   assert not has_function_privilege('anon', 'public.set_finance_settings(numeric,text)', 'EXECUTE'), 'anon ejecuta la RPC';
   assert has_function_privilege('authenticated', 'public.set_finance_settings(numeric,text)', 'EXECUTE'), 'authenticated no ejecuta la RPC';
   assert (select p.prosecdef and coalesce(p.proconfig @> array['search_path=""'], false)

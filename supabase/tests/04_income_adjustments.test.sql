@@ -329,8 +329,8 @@ begin
            where schemaname = 'public' and tablename = 'income_adjustments'), 'politicas solo authenticated';
   assert (select reloptions @> array['security_invoker=true'] from pg_class
            where oid = 'public.v_member_monthly_income'::regclass), 'vista security_invoker';
-  assert not has_function_privilege('anon', 'public.create_couple(text,text,numeric)', 'EXECUTE'), 'anon ejecuta create_couple';
-  assert has_function_privilege('authenticated', 'public.create_couple(text,text,numeric)', 'EXECUTE'), 'authenticated sin create_couple';
+  assert not has_function_privilege('anon', 'public.create_couple(text,text,numeric,text,text)', 'EXECUTE'), 'anon ejecuta create_couple';
+  assert has_function_privilege('authenticated', 'public.create_couple(text,text,numeric,text,text)', 'EXECUTE'), 'authenticated sin create_couple';
   assert not has_function_privilege('anon', 'private.seed_couple_template(uuid)', 'EXECUTE'), 'anon ejecuta seed';
   assert not has_function_privilege('authenticated', 'private.seed_couple_template(uuid)', 'EXECUTE'), 'authenticated ejecuta seed';
 

@@ -19,6 +19,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import {
   categoryAlerts,
   computeBudget,
+  currentMonth,
   dashboardStatus,
   monthLabel,
   monthRange,
@@ -27,12 +28,13 @@ import {
   usagePct,
   type GroupKind,
 } from '@/lib/budget';
-import { todayInRD } from '@/lib/dates';
+import { todayIn } from '@/lib/dates';
 import { computeFund, fundDescription, isNeutralSettings, PCT_SCALE } from '@/lib/finance';
 import { loadSettingsForMonth, loadSplitForMonth } from '@/lib/finance-data';
 import { GROUP_ICONS } from '@/lib/icons';
 import { incomesForMonth, monthIso } from '@/lib/income';
-import { formatMoney, toCents } from '@/lib/money';
+import { toCents } from '@/lib/money';
+import { getMoneyFormat } from '@/lib/money-server';
 import { completedMembers, incomeHeading, leftPartnerText, partnerState, pendingPartnerText } from '@/lib/profile';
 import { requireMembership } from '@/lib/session';
 import { MOTTO, tipOfDay } from '@/lib/tips';
@@ -48,8 +50,12 @@ import { MonthNav, parseMonthParam } from './presupuesto/MonthNav';
  * Ver `dashboardStatus` en lib/budget.ts. Presupuesto aun usa `usageStatus` (>=100% = excedido).
  */
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
-  const [{ supabase, coupleId, members, formerMembers, coupleName, user }, params] = await Promise.all([requireMembership(), searchParams]);
-  const month = parseMonthParam(params.mes);
+  const [{ supabase, coupleId, couple, members, formerMembers, coupleName, user }, params, money] = await Promise.all([
+    requireMembership(),
+    searchParams,
+    getMoneyFormat(),
+  ]);
+  const month = parseMonthParam(params.mes, currentMonth(couple.timeZone));
   const { start, end } = monthRange(month);
 
   const monthStr = monthIso(month);
@@ -132,7 +138,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const needsExpense = !needsIncome && !needsPlan && !hasExpenses;
   const names = doneMembers.map((m) => m.display_name).join(' y ');
   const monthParam = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
-  const tip = tipOfDay(todayInRD());
+  const tip = tipOfDay(todayIn(couple.timeZone));
 
   return (
     <>
@@ -157,7 +163,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <ul className="mt-1 flex flex-wrap gap-x-4 text-[13px] font-semibold text-muted">
             {incomes.map((m) => (
               <li key={m.userId}>
-                {m.displayName} {formatMoney(m.effectiveCents)}
+                {m.displayName} {money.format(m.effectiveCents)}
               </li>
             ))}
           </ul>
@@ -195,7 +201,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <GuideCard
             icon={<Wallet size={40} className="text-accent" aria-hidden="true" />}
             title="Empieza agregando tus ingresos"
-            text="Todo está en RD$ 0 hasta que lo escriban ustedes. Primero cuéntanos cuánto ganan al mes."
+            text={`Todo está en ${money.format(0)} hasta que lo escriban ustedes. Primero cuéntanos cuánto ganan al mes.`}
             href="/presupuesto#ingresos-seccion"
             cta="Agregar ingresos"
           />
@@ -204,7 +210,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <GuideCard
             icon={<ClipboardList size={40} className="text-accent" aria-hidden="true" />}
             title="Define tu presupuesto"
-            text="Las categorías están en RD$ 0. Escribe cuánto planean gastar en cada una."
+            text={`Las categorías están en ${money.format(0)}. Escribe cuánto planean gastar en cada una.`}
             href={`/presupuesto?mes=${monthParam}`}
             cta="Completar categorías"
           />
@@ -248,7 +254,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         ) : null}
 
         {splitView ? (
-          <BalanceCard view={splitView} monthLabel={monthLabel(month)} planHref={`/presupuesto?mes=${monthParam}`} />
+          <BalanceCard
+            view={splitView}
+            monthLabel={monthLabel(month)}
+            planHref={`/presupuesto?mes=${monthParam}`}
+            money={money}
+          />
         ) : null}
 
         <AlertList alerts={alerts} monthKey={monthParam} />
@@ -269,9 +280,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             <h2 id="h-g">Planeado vs real</h2>
             <span className="text-[13px] font-semibold text-muted">
               {totals.planCents > 0
-                ? `${formatMoney(totals.spentCents)} de ${formatMoney(totals.planCents)}`
+                ? `${money.format(totals.spentCents)} de ${money.format(totals.planCents)}`
                 : totals.spentCents > 0
-                  ? `${formatMoney(totals.spentCents)} gastados · sin plan`
+                  ? `${money.format(totals.spentCents)} gastados · sin plan`
                   : 'Sin plan todavía'}
             </span>
           </div>
@@ -293,7 +304,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                     <h3 className="text-[17px] font-bold">{g.name}</h3>
                     <div className="text-[13px] font-semibold text-muted">
                       <Money cents={g.spentCents} className="font-extrabold text-ink" />{' '}
-                      {pct === null ? (g.spentCents > 0 ? 'gastados · sin plan' : 'Sin plan todavía') : `de ${formatMoney(g.plannedCents)} · ${pct}%`}
+                      {pct === null ? (g.spentCents > 0 ? 'gastados · sin plan' : 'Sin plan todavía') : `de ${money.format(g.plannedCents)} · ${pct}%`}
                     </div>
                   </div>
                   <StatusBadge status={status} label={status === 'paid' ? paidLabel(g.name) : undefined} />
@@ -321,7 +332,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <span className="min-w-0 flex-1">
             <strong className="block">Gastos de {monthLabel(month)}</strong>
             <span className="text-[13px] font-semibold text-muted">
-              Ver, editar o borrar · total {formatMoney(totals.spentCents)}
+              Ver, editar o borrar · total {money.format(totals.spentCents)}
             </span>
           </span>
           <ChevronRight size={20} className="flex-none text-muted" aria-hidden="true" />

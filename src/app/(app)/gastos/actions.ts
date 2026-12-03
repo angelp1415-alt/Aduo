@@ -2,10 +2,11 @@
 
 import { revalidatePath } from 'next/cache';
 import { monthlyAmount, monthRange, type DisplayStatus } from '@/lib/budget';
-import { monthOfDate, todayInRD } from '@/lib/dates';
+import { monthOfDate, todayIn } from '@/lib/dates';
 import { dbErrorMessage } from '@/lib/errors';
 import { expenseToastMessage, isAllowedPayer } from '@/lib/expenses';
 import { fromCents, toCents } from '@/lib/money';
+import { getMoneyFormat } from '@/lib/money-server';
 import { requireMembership } from '@/lib/session';
 import { expenseSchema, fieldErrors, updateExpenseSchema, uuidField } from '@/lib/validation';
 
@@ -29,7 +30,7 @@ export interface ExpenseInput {
 
 /**
  * Seguridad (ademas de RLS y las FK compuestas de la BD):
- *  - zod valida monto > 0 con max 2 decimales, fecha real y no futura (HOY EN RD, calculado aqui),
+ *  - zod valida monto > 0 con max 2 decimales, fecha real y no futura (HOY en la zona de la pareja, calculado aqui),
  *  - la categoria debe ser de la pareja de la SESION (filtro por couple_id; nunca del cliente),
  *  - quien pago debe ser un miembro ACTIVO de la pareja de la sesion (1100: la BD no lo impide, G10). Al editar se
  *    permite conservar un pagador que ya salio, pero no elegir uno nuevo que haya salido.
@@ -58,11 +59,13 @@ async function checkOwnership(
 }
 
 export async function createExpenseAction(input: ExpenseInput): Promise<ExpenseActionResult> {
-  const parsed = expenseSchema(todayInRD()).safeParse(input);
+  // Sesion primero: "hoy" se calcula en la zona de la PAREJA (1500) y el monto con su moneda + el locale de la peticion.
+  const { supabase, coupleId, couple, members } = await requireMembership();
+  const money = await getMoneyFormat();
+  const parsed = expenseSchema(todayIn(couple.timeZone), money).safeParse(input);
   if (!parsed.success) return { fieldErrors: fieldErrors<ExpenseField>(parsed.error) };
   const data = parsed.data;
 
-  const { supabase, coupleId, members } = await requireMembership();
   // `members` son solo los ACTIVOS: quien ya salio no puede figurar como pagador de un gasto nuevo.
   const checked = await checkOwnership(
     supabase,
@@ -103,18 +106,18 @@ export async function createExpenseAction(input: ExpenseInput): Promise<ExpenseA
     .lt('spent_on', end);
   const spent = (rows ?? []).reduce((acc, r) => acc + toCents(r.amount), 0);
   const planned = monthlyAmount(toCents(category.planned_amount), category.frequency);
-  const toast = expenseToastMessage(category.name, spent, planned);
+  const toast = expenseToastMessage(category.name, spent, planned, money);
 
   revalidatePath('/', 'layout');
   return { ok: true, created: { id: inserted.id, toast: toast.text, status: toast.status } };
 }
 
 export async function updateExpenseAction(input: ExpenseInput & { id: string }): Promise<ExpenseActionResult> {
-  const parsed = updateExpenseSchema(todayInRD()).safeParse(input);
+  const { supabase, coupleId, couple, members } = await requireMembership();
+  const parsed = updateExpenseSchema(todayIn(couple.timeZone), await getMoneyFormat()).safeParse(input);
   if (!parsed.success) return { fieldErrors: fieldErrors<ExpenseField>(parsed.error) };
   const data = parsed.data;
 
-  const { supabase, coupleId, members } = await requireMembership();
   // El pagador actual del gasto puede ser alguien que ya salio: conservarlo es valido; elegir uno nuevo, no.
   const { data: current, error: currentError } = await supabase
     .from('expenses')

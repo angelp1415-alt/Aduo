@@ -95,11 +95,11 @@ begin
          'firma accept_invitation(p_code text) returns uuid, security definer, search_path vacio';
   assert not has_function_privilege('anon', 'public.accept_invitation(text)', 'EXECUTE'), 'anon ejecuta accept_invitation';
   assert has_function_privilege('authenticated', 'public.accept_invitation(text)', 'EXECUTE'), 'authenticated no ejecuta accept_invitation';
-  assert (select pg_get_function_identity_arguments(p2.oid) = 'p_name text, p_display_name text, p_monthly_income numeric'
-                 and p2.pronargdefaults = 3 and p2.prorettype = 'uuid'::regtype
-            from pg_proc p2 where p2.oid = 'public.create_couple(text,text,numeric)'::regprocedure),
-         'firma create_couple intacta (3 DEFAULT)';
-  assert not has_function_privilege('anon', 'public.create_couple(text,text,numeric)', 'EXECUTE'), 'anon ejecuta create_couple';
+  assert (select pg_get_function_identity_arguments(p2.oid) = 'p_name text, p_display_name text, p_monthly_income numeric, p_currency text, p_time_zone text'
+                 and p2.pronargdefaults = 5 and p2.prorettype = 'uuid'::regtype
+            from pg_proc p2 where p2.oid = 'public.create_couple(text,text,numeric,text,text)'::regprocedure),
+         'firma create_couple (1500: 5 parametros, 5 DEFAULT)';
+  assert not has_function_privilege('anon', 'public.create_couple(text,text,numeric,text,text)', 'EXECUTE'), 'anon ejecuta create_couple';
 
   set local role authenticated;
   -- fallo uniforme = NULL (el codigo ya fue usado por B); ya en pareja => already_in_couple; pareja llena => couple_full

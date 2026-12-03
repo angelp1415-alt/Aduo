@@ -32,10 +32,27 @@ export function sanitizeAmount(raw: string): string {
   return out;
 }
 
-/** "1250.5" -> "1,250.5"; vacio -> "0". Conserva el punto final mientras se escribe ("12."). */
-export function displayAmount(raw: string): string {
+/**
+ * "1250.5" -> "1,250.5"; vacio -> "0". Conserva el separador final mientras se escribe ("12.").
+ * `decimal` = separador decimal del locale (1500): con "," se muestra "1.250,5". El valor interno sigue canonico.
+ */
+export function displayAmount(raw: string, decimal: string = '.'): string {
   if (raw === '') return '0';
+  const comma = decimal === ',';
   const [intPart = '0', decPart] = raw.split('.');
-  const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return decPart === undefined ? grouped : `${grouped}.${decPart}`;
+  const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, comma ? '.' : ',');
+  return decPart === undefined ? grouped : `${grouped}${comma ? ',' : '.'}${decPart}`;
+}
+
+/** Valor canonico ("12.5") -> lo que se ve en el input del teclado del sistema ("12,5" si el locale usa coma). */
+export function toLocaleTyping(raw: string, decimal: string): string {
+  return decimal === ',' ? raw.replace('.', ',') : raw;
+}
+
+/**
+ * Lo que escribe la persona en el teclado del sistema -> forma que entiende sanitizeAmount (punto decimal).
+ * Con coma decimal los puntos son de miles: se quitan y la coma pasa a punto.
+ */
+export function fromLocaleTyping(text: string, decimal: string): string {
+  return decimal === ',' ? text.replace(/\./g, '').replace(/,/g, '.') : text;
 }

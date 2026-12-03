@@ -19,15 +19,21 @@ import type { ServerSupabase } from './supabase/server';
  * No se usa RPC SECURITY DEFINER: ver docs/seguridad/auditoria-02.md (I-1).
  *
  * Devuelve un mensaje de error (y entonces NO se debe cambiar el ingreso) o null si se puede continuar.
- * `coupleId` y `userId` salen de la sesion validada en servidor, nunca del cliente.
+ * `coupleId`, `userId` y `timeZone` salen de la sesion validada en servidor, nunca del cliente.
  */
 export async function freezePastMonthsBeforeIncomeChange(
   supabase: ServerSupabase,
-  { coupleId, userId, oldCents, newCents }: { coupleId: string; userId: string; oldCents: Cents; newCents: Cents },
+  {
+    coupleId,
+    userId,
+    oldCents,
+    newCents,
+    timeZone,
+  }: { coupleId: string; userId: string; oldCents: Cents; newCents: Cents; /** Zona de la pareja (sesion). */ timeZone: string },
 ): Promise<string | null> {
   if (oldCents === newCents) return null;
 
-  const current = monthIso(currentMonth());
+  const current = monthIso(currentMonth(timeZone));
   const { data: rows, count, error: rowsError } = await supabase
     .from('v_member_monthly_income')
     .select('month, member_id, replace_amount', { count: 'exact' })

@@ -3,13 +3,24 @@ import { ArrowRight, Handshake, Info, Scale, UserMinus } from 'lucide-react';
 import { Money } from '@/components/ui/Money';
 import { SPLIT_MODE_LABELS, formatPct } from '@/lib/finance';
 import type { SplitView } from '@/lib/finance-data';
-import { formatMoney } from '@/lib/money';
+import type { MoneyFormat } from '@/lib/money';
 
 /**
  * "Balance del mes" (1300). Solo se pinta con modo != off y exactamente 2 miembros con perfil completo ese mes.
  * Server Component: solo muestra el resultado de computeSplit (lib/finance.ts). Sin pagos entre ustedes en esta version.
  */
-export function BalanceCard({ view, monthLabel, planHref }: { view: SplitView; monthLabel: string; planHref: string }) {
+export function BalanceCard({
+  view,
+  monthLabel,
+  planHref,
+  money,
+}: {
+  view: SplitView;
+  monthLabel: string;
+  planHref: string;
+  /** Formato de la pareja (Server Component: lo pasa la pagina desde getMoneyFormat). */
+  money: Pick<MoneyFormat, 'format'>;
+}) {
   const { outcome, names, outsiderNames } = view;
   if (outcome.status !== 'ready') return null;
 
@@ -74,7 +85,7 @@ export function BalanceCard({ view, monthLabel, planHref }: { view: SplitView; m
               <>
                 <ArrowRight size={22} className="mt-0.5 flex-none text-accent" aria-hidden="true" />
                 <span>
-                  {nameOf(transfer.fromUserId)} le debe {formatMoney(transfer.amountCents)} a {nameOf(transfer.toUserId)}
+                  {nameOf(transfer.fromUserId)} le debe {money.format(transfer.amountCents)} a {nameOf(transfer.toUserId)}
                 </span>
               </>
             ) : (
@@ -91,7 +102,7 @@ export function BalanceCard({ view, monthLabel, planHref }: { view: SplitView; m
         <p className="flex items-start gap-2 text-[13px] font-semibold text-muted">
           <UserMinus size={18} className="mt-0.5 flex-none" aria-hidden="true" />
           <span>
-            {formatMoney(outsiderPaidCents)} de gastos compartidos los pagó{' '}
+            {money.format(outsiderPaidCents)} de gastos compartidos los pagó{' '}
             {outsiderNames.length > 0 ? outsiderNames.join(' y ') : 'alguien que ya no está'}; no entra en este balance.
           </span>
         </p>

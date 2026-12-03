@@ -11,6 +11,7 @@ import {
   type AdjustmentLike,
 } from '@/lib/income';
 import { fromCents, toCents } from '@/lib/money';
+import { getMoneyFormat } from '@/lib/money-server';
 import { requireMembership } from '@/lib/session';
 import {
   createCategorySchema,
@@ -32,17 +33,19 @@ export type CategoryField = 'id' | 'groupId' | 'name' | 'planned' | 'frequency' 
 /**
  * Todas las acciones revalidan en servidor (zod) y filtran por couple_id del usuario
  * ademas de RLS (defensa en profundidad). Nunca confiar en couple_id enviado por el cliente.
+ * Los montos se interpretan con getMoneyFormat() (moneda de la pareja + locale de la peticion): el mismo formato
+ * con que el cliente los muestra y valida (MoneyProvider).
  */
 
 export async function updateMyIncomeAction(
   _prev: ActionState<IncomeField>,
   form: FormData,
 ): Promise<ActionState<IncomeField>> {
-  const parsed = updateIncomeSchema.safeParse(formToObject(form));
+  const parsed = updateIncomeSchema(await getMoneyFormat()).safeParse(formToObject(form));
   if (!parsed.success) return { fieldErrors: fieldErrors<IncomeField>(parsed.error) };
 
   // member = SIEMPRE el usuario de la sesion (nunca un id del formulario).
-  const { supabase, user, coupleId } = await requireMembership();
+  const { supabase, user, coupleId, couple } = await requireMembership();
 
   const { data: me, error: meError } = await supabase
     .from('couple_members')
@@ -62,6 +65,7 @@ export async function updateMyIncomeAction(
     userId: user.id,
     oldCents,
     newCents: parsed.data.income,
+    timeZone: couple.timeZone,
   });
   if (freezeError) return { error: freezeError };
 
@@ -88,7 +92,7 @@ export async function createIncomeAdjustmentAction(
   _prev: ActionState<AdjustmentField>,
   form: FormData,
 ): Promise<ActionState<AdjustmentField>> {
-  const parsed = incomeAdjustmentSchema.safeParse(formToObject(form));
+  const parsed = incomeAdjustmentSchema(await getMoneyFormat()).safeParse(formToObject(form));
   if (!parsed.success) return { fieldErrors: fieldErrors<AdjustmentField>(parsed.error) };
 
   const { supabase, user, coupleId } = await requireMembership();
@@ -114,7 +118,7 @@ export async function updateIncomeAdjustmentAction(
   _prev: ActionState<AdjustmentField>,
   form: FormData,
 ): Promise<ActionState<AdjustmentField>> {
-  const parsed = updateIncomeAdjustmentSchema.safeParse(formToObject(form));
+  const parsed = updateIncomeAdjustmentSchema(await getMoneyFormat()).safeParse(formToObject(form));
   if (!parsed.success) return { fieldErrors: fieldErrors<AdjustmentField>(parsed.error) };
 
   const { supabase, user, coupleId } = await requireMembership();
@@ -216,7 +220,7 @@ export async function updateCategoryAction(
   _prev: ActionState<CategoryField>,
   form: FormData,
 ): Promise<ActionState<CategoryField>> {
-  const parsed = updateCategorySchema.safeParse(formToObject(form));
+  const parsed = updateCategorySchema(await getMoneyFormat()).safeParse(formToObject(form));
   if (!parsed.success) return { fieldErrors: fieldErrors<CategoryField>(parsed.error) };
 
   const { supabase, coupleId } = await requireMembership();
@@ -244,7 +248,7 @@ export async function createCategoryAction(
   _prev: ActionState<CategoryField>,
   form: FormData,
 ): Promise<ActionState<CategoryField>> {
-  const parsed = createCategorySchema.safeParse(formToObject(form));
+  const parsed = createCategorySchema(await getMoneyFormat()).safeParse(formToObject(form));
   if (!parsed.success) return { fieldErrors: fieldErrors<CategoryField>(parsed.error) };
 
   const { supabase, coupleId } = await requireMembership();

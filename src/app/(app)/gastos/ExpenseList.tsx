@@ -1,5 +1,6 @@
 'use client';
 
+import { useMoney } from '@/components/money/MoneyProvider';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -9,7 +10,7 @@ import { Money } from '@/components/ui/Money';
 import { dayLabel } from '@/lib/dates';
 import { appAlert, appConfirm, appToast } from '@/lib/dialogs';
 import type { ExpenseItem } from '@/lib/expenses';
-import { formatMoney, type Cents } from '@/lib/money';
+import type { Cents } from '@/lib/money';
 import { memberLabel } from '@/lib/profile';
 import { deleteExpenseAction } from './actions';
 import { EditExpenseSheet } from './EditExpenseSheet';
@@ -51,6 +52,7 @@ export function ExpenseList({
   monthCount: number;
 }) {
   const router = useRouter();
+  const money = useMoney();
   const [editing, setEditing] = useState<ExpenseItem | null>(null);
   const [sheetKey, setSheetKey] = useState(0);
   const catName = (id: string) => categories.find((c) => c.id === id)?.name ?? 'Categoría';
@@ -62,7 +64,7 @@ export function ExpenseList({
   async function remove(e: ExpenseItem) {
     const ok = await appConfirm(
       '¿Borrar este gasto?',
-      `${catName(e.categoryId)} · ${formatMoney(e.amountCents, { decimals: 'auto' })}. Esta acción no se puede deshacer.`,
+      `${catName(e.categoryId)} · ${money.format(e.amountCents, { decimals: 'auto' })}. Esta acción no se puede deshacer.`,
       { danger: true, confirmText: 'Borrar' },
     );
     if (!ok) return;
@@ -147,7 +149,7 @@ export function ExpenseList({
                   <button
                     type="button"
                     className="icon-btn"
-                    aria-label={`Editar gasto de ${catName(e.categoryId)}, ${formatMoney(e.amountCents)}`}
+                    aria-label={`Editar gasto de ${catName(e.categoryId)}, ${money.format(e.amountCents)}`}
                     onClick={() => {
                       setSheetKey((k) => k + 1);
                       setEditing(e);
@@ -158,7 +160,7 @@ export function ExpenseList({
                   <button
                     type="button"
                     className="icon-btn text-danger"
-                    aria-label={`Borrar gasto de ${catName(e.categoryId)}, ${formatMoney(e.amountCents)}`}
+                    aria-label={`Borrar gasto de ${catName(e.categoryId)}, ${money.format(e.amountCents)}`}
                     onClick={() => void remove(e)}
                   >
                     <Trash2 size={20} aria-hidden="true" />

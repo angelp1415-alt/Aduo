@@ -1,16 +1,13 @@
-import { APP_TIME_ZONE } from './budget';
-
 /**
- * Fechas "de calendario" (YYYY-MM-DD) en hora de Republica Dominicana.
- * La BD usa `current_date` (UTC) como default de expenses.spent_on: a las 8 pm de RD
- * (00:00 UTC) ya seria "manana". Por eso la app SIEMPRE calcula y envia spent_on.
- * RD no tiene horario de verano (UTC-4 fijo), pero se usa la zona IANA por claridad.
+ * Fechas "de calendario" (YYYY-MM-DD) en la zona horaria de la PAREJA (1500: couples.time_zone, de la sesion).
+ * La BD usa `current_date` (UTC) como default de expenses.spent_on: a las 8 pm de Santo Domingo
+ * (00:00 UTC) ya seria "manana". Por eso la app SIEMPRE calcula y envia spent_on con la zona de la pareja.
  */
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** Fecha de hoy en RD como YYYY-MM-DD, calculada desde un instante UTC cualquiera. */
-export function todayInRD(now: Date = new Date(), timeZone: string = APP_TIME_ZONE): string {
+/** Fecha de hoy en la zona `timeZone` como YYYY-MM-DD, calculada desde un instante UTC cualquiera. */
+export function todayIn(timeZone: string, now: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
     year: 'numeric',

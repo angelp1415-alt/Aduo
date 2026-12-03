@@ -1,12 +1,12 @@
 'use client';
 
+import { useMoney } from '@/components/money/MoneyProvider';
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import { CircleMinus, CirclePlus, Copy, History, Lock, Pencil, Plus, Replace, Trash2, type LucideIcon } from 'lucide-react';
 import { Money } from '@/components/ui/Money';
 import { appAlert, appConfirm, appToast } from '@/lib/dialogs';
 import { KIND_LABELS, type AdjustmentKind, type IncomeHistoryMonth, type MemberMonthIncome } from '@/lib/income';
-import { formatMoney } from '@/lib/money';
 import { copyPreviousAdjustmentsAction, deleteIncomeAdjustmentAction } from './actions';
 import { AdjustmentSheet, type AdjustmentTarget } from './AdjustmentSheet';
 import { IncomeSheet } from './IncomeSheet';
@@ -53,6 +53,7 @@ export function IncomeSection({
   history: HistoryView[];
   frozenMonthsCount: number;
 }) {
+  const money = useMoney();
   const [baseOpen, setBaseOpen] = useState(false);
   const [adjustment, setAdjustment] = useState<{ target: AdjustmentTarget | null } | null>(null);
   // Remonta las hojas en cada apertura para limpiar el estado del formulario.
@@ -257,7 +258,7 @@ export function IncomeSection({
                   {h.label}
                 </Link>
                 <span className="text-right text-[13px] font-semibold text-muted">
-                  {h.members.map((x) => `${x.displayName} ${formatMoney(x.effectiveCents)}`).join(' · ')} ·{' '}
+                  {h.members.map((x) => `${x.displayName} ${money.format(x.effectiveCents)}`).join(' · ')} ·{' '}
                   <Money cents={h.totalCents} className="font-extrabold text-ink" />
                 </span>
               </li>

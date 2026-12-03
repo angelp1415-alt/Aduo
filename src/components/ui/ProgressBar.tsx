@@ -1,3 +1,6 @@
+'use client';
+
+import { useMoney } from '@/components/money/MoneyProvider';
 import type { DisplayStatus } from '@/lib/budget';
 import { fromCents, type Cents } from '@/lib/money';
 
@@ -6,6 +9,7 @@ const FILL: Record<DisplayStatus, string> = { ok: 'fill-ok', paid: 'fill-ok', wa
 /**
  * Barra real/plan con marca al 80% (CSS ::after). role=progressbar con etiqueta completa.
  * Sin plan (plan 0 / pct null) NO se dibuja: una barra vacia al 0% mentiria sobre el avance.
+ * La etiqueta nombra la moneda de la pareja (1500), no una fija.
  */
 export function ProgressBar({
   label,
@@ -22,6 +26,7 @@ export function ProgressBar({
   status: DisplayStatus;
   thin?: boolean;
 }) {
+  const money = useMoney();
   if (pct === null || plannedCents <= 0) return null;
   const width = Math.min(100, Math.max(0, pct));
   const spent = fromCents(spentCents);
@@ -33,7 +38,7 @@ export function ProgressBar({
       aria-valuemin={0}
       aria-valuemax={planned}
       aria-valuenow={Math.min(spent, planned)}
-      aria-label={`${label}: ${spent.toLocaleString('en-US')} de ${planned.toLocaleString('en-US')} pesos, ${pct} por ciento`}
+      aria-label={`${label}: ${money.ariaLabel(spentCents)} de ${money.ariaLabel(plannedCents)}, ${pct} por ciento`}
     >
       <i className={FILL[status]} style={{ width: `${width}%` }} />
     </div>
