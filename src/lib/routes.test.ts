@@ -6,6 +6,8 @@ describe('isPublicPath', () => {
     expect(isPublicPath('/login')).toBe(true);
     expect(isPublicPath('/registro')).toBe(true);
     expect(isPublicPath('/instalar')).toBe(true);
+    expect(isPublicPath('/privacidad')).toBe(true);
+    expect(isPublicPath('/terminos')).toBe(true);
     expect(isPublicPath('/auth/callback')).toBe(true);
   });
 

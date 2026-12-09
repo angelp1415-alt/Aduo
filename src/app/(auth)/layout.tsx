@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { AduoLogo } from '@/components/brand/AduoMark';
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
@@ -15,7 +16,11 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       <main id="main" className="grid gap-4">
         {children}
       </main>
-      <p className="footer-motto mt-auto">Disciplina hoy, tranquilidad mañana</p>
+      <nav aria-label="Información legal" className="mt-auto flex justify-center gap-4 pt-6 text-[13px] font-semibold text-muted">
+        <Link href="/privacidad">Privacidad</Link>
+        <Link href="/terminos">Términos</Link>
+      </nav>
+      <p className="footer-motto">Disciplina hoy, tranquilidad mañana</p>
     </div>
   );
 }
