@@ -84,6 +84,25 @@ export async function signupAction(_prev: ActionState<SignupField>, form: FormDa
   redirect('/onboarding');
 }
 
+/**
+ * Login/registro con Google (OAuth con PKCE). El origen del retorno sale de NEXT_PUBLIC_SITE_URL (nunca de cabeceras).
+ * El navegador vuelve a /auth/callback?code=..., que canjea el codigo con el code_verifier guardado en ESTE navegador.
+ * Quien llega con invitacion cae en /onboarding, que le muestra la pantalla de confirmacion para unirse (no une solo).
+ */
+export async function googleSignInAction(form: FormData): Promise<void> {
+  if (!getSupabaseEnv()) redirect('/login?error=enlace');
+  const rawNext = form.get('next');
+  const next = safeNextPath(typeof rawNext === 'string' ? rawNext : undefined);
+  const redirectTo = authCallbackUrl(next);
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: redirectTo ? { redirectTo } : undefined,
+  });
+  if (error || !data.url) redirect('/login?error=google');
+  redirect(data.url);
+}
+
 export async function logoutAction(): Promise<void> {
   if (getSupabaseEnv()) {
     const supabase = await createClient();

@@ -7,12 +7,15 @@ import { SubmitButton } from '@/components/ui/SubmitButton';
 import type { ActionState } from '@/lib/action-state';
 import { INVITE_FORM_FIELD } from '@/lib/invite-link';
 import { loginAction } from '../actions';
+import { GoogleButton } from '../GoogleButton';
 
 type LoginField = 'email' | 'password';
 
 export function LoginForm({ next, embedded = false }: { next?: string; embedded?: boolean }) {
   const [state, action] = useActionState<ActionState<LoginField>, FormData>(loginAction, {});
   return (
+    <div className="grid gap-4">
+    <GoogleButton next={embedded ? '/onboarding' : next} />
     <form action={action} className="grid gap-4" noValidate>
       <FormError message={state.error} />
       {next ? <input type="hidden" name="next" value={next} /> : null}
@@ -47,5 +50,6 @@ export function LoginForm({ next, embedded = false }: { next?: string; embedded?
         </p>
       )}
     </form>
+    </div>
   );
 }

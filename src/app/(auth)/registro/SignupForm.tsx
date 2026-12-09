@@ -9,6 +9,7 @@ import type { ActionState } from '@/lib/action-state';
 import { applyEmailDomain, EMAIL_DOMAINS, matchedEmailDomain } from '@/lib/email-domains';
 import { INVITE_FORM_FIELD } from '@/lib/invite-link';
 import { signupAction } from '../actions';
+import { GoogleButton } from '../GoogleButton';
 
 type SignupField = 'email' | 'password' | 'confirm';
 
@@ -41,6 +42,8 @@ export function SignupForm({ embedded = false }: { embedded?: boolean }) {
   }
 
   return (
+    <div className="grid gap-4">
+    <GoogleButton next="/onboarding" />
     <form action={action} className="grid gap-4" noValidate>
       <FormError message={state.error} />
       {embedded ? <input type="hidden" name={INVITE_FORM_FIELD} value="1" /> : null}
@@ -95,5 +98,6 @@ export function SignupForm({ embedded = false }: { embedded?: boolean }) {
         </p>
       )}
     </form>
+    </div>
   );
 }
