@@ -2,7 +2,8 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, ChevronLeft, CircleAlert, Keyboard, LoaderCircle, Users } from 'lucide-react';
+import { Check, ChevronLeft, CircleAlert, Keyboard, LoaderCircle, ScanLine, Sparkles, Users, X } from 'lucide-react';
+import { InvoiceScanner } from '@/components/scan/InvoiceScanner';
 import { usePersonal } from '@/components/personal/PersonalProvider';
 import { useCoupleTimeZone, useMoney } from '@/components/money/MoneyProvider';
 import { CategoryIcon } from '@/components/ui/CategoryIcon';
@@ -10,11 +11,13 @@ import { Select } from '@/components/ui/Select';
 import { addDays, shortDate, todayIn } from '@/lib/dates';
 import { appAlert, appToast, appUndoToast } from '@/lib/dialogs';
 import { displayAmount, fromLocaleTyping, pressKey, sanitizeAmount, toLocaleTyping, type KeypadKey } from '@/lib/keypad';
+import { preselectedSuggestion, suggestCategories } from '@/lib/category-suggest';
 import { parseAmount } from '@/lib/money';
 import { EXPENSE_MIN_DATE } from '@/lib/validation';
 import {
   createExpenseAction,
   deleteExpenseAction,
+  inspectInvoiceAction,
   type ExpenseActionResult,
   type ExpenseField,
 } from '../actions';
@@ -72,10 +75,16 @@ export function NewExpenseForm({
   categories,
   members,
   today,
+  recentCategoryIds = [],
+  invoicesEnabled = false,
 }: {
   categories: FormCategory[];
   members: FormMember[];
   today: string;
+  /** Categorias de los gastos recientes (mas nuevo primero): alimentan la sugerencia por habito. */
+  recentCategoryIds?: string[];
+  /** Escanear facturas DGII: solo parejas con pesos dominicanos. */
+  invoicesEnabled?: boolean;
 }) {
   const router = useRouter();
   const ids = useId();
@@ -88,6 +97,11 @@ export function NewExpenseForm({
   const [amount, setAmount] = useState('');
   const [systemKeyboard, setSystemKeyboard] = useState(false);
   const [categoryId, setCategoryId] = useState('');
+  // Factura escaneada (1700) y sugerencia de categoria: la sugerencia solo decide mientras la persona no elija una.
+  const [scanOpen, setScanOpen] = useState(false);
+  const [invoice, setInvoice] = useState<{ text: string; ncf: string; rnc: string } | null>(null);
+  const [merchantCategoryId, setMerchantCategoryId] = useState<string | null>(null);
+  const userPickedCategory = useRef(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [paidBy, setPaidBy] = useState(members.find((m) => m.isMe)?.userId ?? members[0]?.userId ?? '');
   const [dateChoice, setDateChoice] = useState<DateChoice>('hoy');
@@ -119,13 +133,32 @@ export function NewExpenseForm({
     return () => document.removeEventListener('keydown', onKey);
   }, [systemKeyboard, decimal]);
 
+  const suggestions = useMemo(
+    () => suggestCategories({ categories, merchantCategoryId, note, recentCategoryIds }),
+    [categories, merchantCategoryId, note, recentCategoryIds],
+  );
+  const suggestedIds = useMemo(
+    () => new Set(suggestions.filter((s) => s.confidence !== 'low').map((s) => s.categoryId)),
+    [suggestions],
+  );
+  const ordered = useMemo(() => {
+    const first = suggestions.map((s) => categories.find((c) => c.id === s.categoryId)).filter((c): c is FormCategory => !!c);
+    return [...first, ...categories.filter((c) => !first.some((f) => f.id === c.id))];
+  }, [categories, suggestions]);
+
+  // Preselecciona la sugerencia de alta/media confianza mientras la persona no haya elegido categoria por si misma.
+  const preselected = preselectedSuggestion(suggestions)?.categoryId ?? '';
+  useEffect(() => {
+    if (!userPickedCategory.current) setCategoryId(preselected);
+  }, [preselected]);
+
   const visible = useMemo(() => {
-    if (categories.length <= VISIBLE_CHIPS + 1) return categories;
-    const top = categories.slice(0, VISIBLE_CHIPS);
-    const selected = categories.find((c) => c.id === categoryId);
+    if (ordered.length <= VISIBLE_CHIPS + 1) return ordered;
+    const top = ordered.slice(0, VISIBLE_CHIPS);
+    const selected = ordered.find((c) => c.id === categoryId);
     if (selected && !top.some((c) => c.id === selected.id)) return [...top.slice(0, VISIBLE_CHIPS - 1), selected];
     return top;
-  }, [categories, categoryId]);
+  }, [ordered, categoryId]);
   const hasMore = categories.length > VISIBLE_CHIPS + 1;
 
   const parsed = parseAmount(amount === '' ? '' : amount.endsWith('.') ? amount.slice(0, -1) : amount, { decimal: '.' });
@@ -137,6 +170,39 @@ export function NewExpenseForm({
     if (dateChoice === 'ayer') return addDays(todayIn(timeZone), -1);
     return customDate;
   };
+
+  async function handleScan(text: string) {
+    setScanOpen(false);
+    let result: Awaited<ReturnType<typeof inspectInvoiceAction>>;
+    try {
+      result = await inspectInvoiceAction(text);
+    } catch {
+      result = { ok: false, error: 'No se pudo leer la factura. Revisa tu conexión e intenta de nuevo.' };
+    }
+    if (!result.ok) {
+      await appAlert('No pudimos leer la factura', result.error, 'danger');
+      return;
+    }
+    if (result.duplicate) {
+      await appAlert('Factura ya registrada', `Ya anotaste esta factura el ${shortDate(result.duplicate.spentOn)}.`, 'warning');
+      return;
+    }
+    const cents = result.amountCents;
+    const canonical = (cents / 100).toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+    setAmount(canonical);
+    if (result.date) {
+      if (result.date === today) setDateChoice('hoy');
+      else if (result.date === addDays(today, -1)) setDateChoice('ayer');
+      else {
+        setCustomDate(result.date);
+        setDateChoice('otra');
+      }
+    }
+    setNote((n) => n || `Factura ${result.ncf} · RNC ${result.rnc}`);
+    setInvoice({ text, ncf: result.ncf, rnc: result.rnc });
+    setMerchantCategoryId(result.merchantCategoryId);
+    setErrors((e) => ({ ...e, amount: undefined, form: undefined }));
+  }
 
   async function save() {
     if (savingRef.current) return;
@@ -158,6 +224,7 @@ export function NewExpenseForm({
         paidBy,
         spentOn: spentOn(),
         note,
+        invoiceQr: invoice?.text,
       });
     } catch {
       result = { error: 'No se pudo guardar. Revisa tu conexión e intenta de nuevo.' };
@@ -192,6 +259,35 @@ export function NewExpenseForm({
           <span>{errors.form}</span>
         </div>
       ) : null}
+
+      {invoicesEnabled ? (
+        invoice ? (
+          <div className="flex items-center gap-3 rounded-md bg-accent-soft px-3 py-2" role="status">
+            <ScanLine size={22} className="flex-none text-accent" aria-hidden="true" />
+            <span className="min-w-0 flex-1 text-[13px] font-semibold">
+              Factura {invoice.ncf}
+              <span className="block text-muted">RNC {invoice.rnc}</span>
+            </span>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Quitar la factura escaneada"
+              onClick={() => {
+                setInvoice(null);
+                setMerchantCategoryId(null);
+              }}
+            >
+              <X size={20} aria-hidden="true" />
+            </button>
+          </div>
+        ) : (
+          <button type="button" className="btn btn-secondary" onClick={() => setScanOpen(true)}>
+            <ScanLine size={22} aria-hidden="true" />
+            Escanear factura
+          </button>
+        )
+      ) : null}
+      {invoicesEnabled ? <InvoiceScanner open={scanOpen} onClose={() => setScanOpen(false)} onScan={(t) => void handleScan(t)} /> : null}
 
       <section aria-labelledby={`${ids}-l-monto`}>
         <div id={`${ids}-l-monto`} className="label m-0 text-center">
@@ -269,12 +365,19 @@ export function NewExpenseForm({
                 className="cat"
                 aria-pressed={selected}
                 onClick={() => {
+                  userPickedCategory.current = true;
                   setCategoryId(c.id);
                   setErrors((e) => ({ ...e, categoryId: undefined }));
                 }}
               >
                 <CategoryIcon name={c.name} />
                 <span>{c.name}</span>
+                {suggestedIds.has(c.id) ? (
+                  <span className="absolute left-1 top-1 inline-flex items-center gap-0.5 text-[10px] font-extrabold text-accent">
+                    <Sparkles size={11} aria-hidden="true" />
+                    Sugerida
+                  </span>
+                ) : null}
                 {selected ? (
                   <span className="absolute right-1 top-1 grid h-4 w-4 place-items-center rounded-full bg-accent text-accent-on" aria-hidden="true">
                     <Check size={11} strokeWidth={4} />
@@ -298,8 +401,9 @@ export function NewExpenseForm({
               label="Buscar categoría"
               searchable
               value={categoryId}
-              options={categories.map((c) => ({ value: c.id, label: c.name, group: c.group }))}
+              options={ordered.map((c) => ({ value: c.id, label: c.name, group: c.group }))}
               onChange={(v) => {
+                userPickedCategory.current = true;
                 setCategoryId(v);
                 setErrors((e) => ({ ...e, categoryId: undefined }));
               }}

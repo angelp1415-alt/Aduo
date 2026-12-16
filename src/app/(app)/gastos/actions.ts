@@ -5,10 +5,11 @@ import { monthlyAmount, monthRange, type DisplayStatus } from '@/lib/budget';
 import { monthOfDate, todayIn } from '@/lib/dates';
 import { dbErrorMessage } from '@/lib/errors';
 import { expenseToastMessage, isAllowedPayer } from '@/lib/expenses';
+import { INVOICE_CURRENCY, INVOICE_QR_MESSAGES, parseInvoiceQr } from '@/lib/invoice-qr';
 import { fromCents, toCents } from '@/lib/money';
 import { getMoneyFormat } from '@/lib/money-server';
 import { requireMembership } from '@/lib/session';
-import { expenseSchema, fieldErrors, updateExpenseSchema, uuidField } from '@/lib/validation';
+import { EXPENSE_MIN_DATE, expenseSchema, fieldErrors, updateExpenseSchema, uuidField } from '@/lib/validation';
 
 export type ExpenseField = 'amount' | 'categoryId' | 'paidBy' | 'spentOn' | 'note' | 'id';
 
@@ -26,6 +27,8 @@ export interface ExpenseInput {
   paidBy: string;
   spentOn: string;
   note?: string;
+  /** Texto del QR escaneado. El servidor lo vuelve a leer: RNC y comprobante NUNCA se toman del cliente tal cual. */
+  invoiceQr?: string;
 }
 
 /**
@@ -66,6 +69,15 @@ export async function createExpenseAction(input: ExpenseInput): Promise<ExpenseA
   if (!parsed.success) return { fieldErrors: fieldErrors<ExpenseField>(parsed.error) };
   const data = parsed.data;
 
+  // Factura escaneada (1700): se revalida aqui; solo el RNC y el e-NCF salen del QR (el monto lo confirma la persona).
+  let invoiceRef: { merchant_rnc: string; invoice_ncf: string } | null = null;
+  if (input.invoiceQr) {
+    if (couple.currency !== INVOICE_CURRENCY) return { error: 'Las facturas de la DGII solo se pueden escanear en una pareja con pesos dominicanos.' };
+    const invoice = parseInvoiceQr(input.invoiceQr);
+    if (!invoice.ok) return { error: INVOICE_QR_MESSAGES[invoice.error] };
+    invoiceRef = { merchant_rnc: invoice.invoice.rnc, invoice_ncf: invoice.invoice.ncf };
+  }
+
   // `members` son solo los ACTIVOS: quien ya salio no puede figurar como pagador de un gasto nuevo.
   const checked = await checkOwnership(
     supabase,
@@ -90,6 +102,7 @@ export async function createExpenseAction(input: ExpenseInput): Promise<ExpenseA
       amount: fromCents(data.amount),
       spent_on: data.spentOn,
       note: data.note,
+      ...(invoiceRef ?? {}),
     })
     .select('id')
     .single();
@@ -179,3 +192,68 @@ export async function deleteExpenseAction(id: string): Promise<ExpenseActionResu
   return { ok: true };
 }
 
+
+export type InvoiceInspection =
+  | {
+      ok: true;
+      rnc: string;
+      ncf: string;
+      amountCents: number;
+      /** YYYY-MM-DD solo si es una fecha que el formulario acepta (no futura ni demasiado antigua). */
+      date: string | null;
+      /** Categoria del ultimo gasto de este comercio (memoria), si sigue activa. */
+      merchantCategoryId: string | null;
+      /** La factura ya esta registrada en la pareja. */
+      duplicate: { spentOn: string } | null;
+    }
+  | { ok: false; error: string };
+
+/**
+ * Lee el QR de una factura (texto) y devuelve lo necesario para rellenar el formulario. NO guarda nada y NO abre el
+ * enlace: solo parsea su texto (src/lib/invoice-qr.ts). Todo se consulta con la pareja de la SESION.
+ */
+export async function inspectInvoiceAction(text: string): Promise<InvoiceInspection> {
+  const { supabase, coupleId, couple } = await requireMembership();
+  if (couple.currency !== INVOICE_CURRENCY) {
+    return { ok: false, error: 'Las facturas de la DGII solo se pueden escanear en una pareja con pesos dominicanos.' };
+  }
+  if (typeof text !== 'string') return { ok: false, error: INVOICE_QR_MESSAGES.empty };
+  const parsed = parseInvoiceQr(text);
+  if (!parsed.ok) return { ok: false, error: INVOICE_QR_MESSAGES[parsed.error] };
+  const { rnc, ncf, amountCents, date } = parsed.invoice;
+
+  const [dupRes, lastRes, catsRes] = await Promise.all([
+    supabase
+      .from('expenses')
+      .select('spent_on')
+      .eq('couple_id', coupleId)
+      .eq('merchant_rnc', rnc)
+      .eq('invoice_ncf', ncf)
+      .maybeSingle(),
+    supabase
+      .from('expenses')
+      .select('category_id')
+      .eq('couple_id', coupleId)
+      .eq('merchant_rnc', rnc)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase.from('categories').select('id').eq('couple_id', coupleId).eq('is_active', true),
+  ]);
+  if (dupRes.error || lastRes.error || catsRes.error) return { ok: false, error: dbErrorMessage(dupRes.error ?? lastRes.error ?? catsRes.error) };
+
+  const active = new Set(catsRes.data.map((c) => c.id));
+  const last = lastRes.data?.category_id ?? null;
+  const today = todayIn(couple.timeZone);
+  const usableDate = date && date >= EXPENSE_MIN_DATE && date <= today ? date : null;
+
+  return {
+    ok: true,
+    rnc,
+    ncf,
+    amountCents,
+    date: usableDate,
+    merchantCategoryId: last && active.has(last) ? last : null,
+    duplicate: dupRes.data ? { spentOn: dupRes.data.spent_on } : null,
+  };
+}

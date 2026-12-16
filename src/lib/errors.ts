@@ -2,6 +2,8 @@
  * Traduce errores de Supabase (RPC, Auth, Postgres) a mensajes para el usuario.
  * Nunca mostrar el mensaje crudo: puede filtrar detalles internos.
  */
+export const INVOICE_DUPLICATE_MESSAGE = 'Esa factura ya está registrada.';
+
 const RPC_MESSAGES: Record<string, string> = {
   invalid_name: 'Revisa los nombres: son obligatorios y tu nombre no puede ser «Pareja».',
   invalid_profile_transition: 'Tu perfil ya estaba completo; no se puede volver a marcar como pendiente.',
@@ -70,6 +72,8 @@ export function dbErrorMessage(error: ErrorLike | null | undefined): string {
   if (error?.message?.trim() === 'payer_not_active') return PAYER_NOT_ACTIVE_MESSAGE;
   // 1500: un UPDATE de couples que intente cambiar moneda o zona.
   if (error?.message?.includes('currency_immutable')) return RPC_MESSAGES.currency_immutable ?? GENERIC_ERROR;
+  // 1700: la misma factura (RNC + e-NCF) ya esta registrada en la pareja.
+  if (error?.code === '23505' && error.message?.includes('uq_expenses_invoice')) return INVOICE_DUPLICATE_MESSAGE;
   switch (error?.code) {
     case '23505':
       return 'Ya existe un elemento con ese nombre.';

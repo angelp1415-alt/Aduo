@@ -59,6 +59,13 @@ describe('moneda y zona horaria (1500)', () => {
     );
   });
 
+  it('factura duplicada (23505 uq_expenses_invoice) tiene mensaje propio', () => {
+    expect(dbErrorMessage({ message: 'duplicate key value violates unique constraint "uq_expenses_invoice"', code: '23505' })).toBe(
+      'Esa factura ya está registrada.',
+    );
+    expect(dbErrorMessage({ message: 'duplicate key ... "otro"', code: '23505' })).toBe('Ya existe un elemento con ese nombre.');
+  });
+
   it('currency_immutable (23514) por RPC o por UPDATE directo', () => {
     const msg = 'La moneda de la pareja no se puede cambiar después de crearla.';
     expect(rpcErrorMessage({ message: 'currency_immutable', code: '23514' })).toBe(msg);

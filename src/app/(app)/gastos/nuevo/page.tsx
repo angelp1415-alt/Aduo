@@ -54,7 +54,13 @@ export default async function NewExpensePage() {
         }
       />
       <PageMain>
-        <NewExpenseForm categories={categories} members={formMembers} today={todayIn(couple.timeZone)} />
+        <NewExpenseForm
+          categories={categories}
+          members={formMembers}
+          today={todayIn(couple.timeZone)}
+          recentCategoryIds={recentRes.data.map((r) => r.category_id)}
+          invoicesEnabled={couple.currency === 'DOP'}
+        />
       </PageMain>
     </>
   );

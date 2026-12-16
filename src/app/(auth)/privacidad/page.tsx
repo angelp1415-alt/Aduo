@@ -27,6 +27,11 @@ export default function PrivacyPage() {
           Lo que escribes en la app: ingresos, categorías de presupuesto, gastos, metas y la moneda elegida. Si usas Aduo
           en pareja, tu pareja ve estos datos compartidos.
         </li>
+        <li>
+          Si escaneas el código QR de una factura electrónica: el RNC del comercio y el número de comprobante, para avisarte
+          si ya registraste esa factura y para sugerirte la categoría. La cámara solo se usa mientras escaneas: las
+          imágenes no se guardan ni se envían a ningún servidor, el código se lee en tu dispositivo.
+        </li>
       </ul>
 
       <h2>Para qué los usamos</h2>

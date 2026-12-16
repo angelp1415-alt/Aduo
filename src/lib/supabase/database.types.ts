@@ -136,6 +136,9 @@ export type Database = {
           amount: number;
           spent_on: string;
           note: string | null;
+          /** 1700: RNC del comercio y e-NCF de la factura escaneada (ambos o ninguno; inmutables). */
+          merchant_rnc: string | null;
+          invoice_ncf: string | null;
           created_by: string;
           created_at: string;
           updated_at: string;
@@ -148,6 +151,8 @@ export type Database = {
           amount: number;
           spent_on?: string;
           note?: string | null;
+          merchant_rnc?: string | null;
+          invoice_ncf?: string | null;
           created_by?: string;
         };
         Update: {

@@ -37,3 +37,16 @@ habra que reconciliar el historial (`supabase migration repair`).
 ## Reversion
 
 Los DOWN estan comentados al final de cada archivo. Solo son validos si todas las parejas siguen en DOP; no ejecutar sin revisar datos.
+
+---
+
+## Migracion 1700 (v0.4.0) - gastos desde el QR de una factura DGII
+
+- Archivo: `supabase/migrations/20261216001700_invoice_scan.sql` (md5 `f32b02ad53dbde2d6a47268c87ba0880`). Solo ADITIVA e idempotente:
+  `expenses.merchant_rnc`, `expenses.invoice_ncf` (ambas NULL o ambas validas), indice unico parcial `uq_expenses_invoice`
+  por pareja e indice `idx_expenses_merchant`. Sin backfill, sin cambios de RLS ni de GRANT de UPDATE (columnas inmutables).
+- Estado: aplicada y verificada en `aduo-dev`. **No aplicada en produccion** (hacerlo solo con autorizacion y ANTES de desplegar la
+  version que la usa: con `NEXT_PUBLIC_*` sin cambios, el codigo nuevo inserta `merchant_rnc`/`invoice_ncf` solo al escanear).
+- Verificacion tras aplicar: 2 columnas, 2 indices, 1 constraint `ck_expenses_invoice_ref`, `has_column_privilege('authenticated',
+  'public.expenses','merchant_rnc','UPDATE') = false`.
+- Cambio de cabecera: `Permissions-Policy: camera=(self)` (antes `camera=()`) para poder usar la camara en el escaner.
