@@ -381,6 +381,11 @@ export type Database = {
         Args: { p_ttl_hours?: number };
         Returns: { code: string; expires_at: string }[];
       };
+      /** 1800: datos publicos del comercio (DGII) por RNC; vacio si no se conoce o no hay pareja activa. */
+      merchant_lookup: {
+        Args: { p_rnc: string };
+        Returns: { label: string; activity: string }[];
+      };
       accept_invitation: {
         Args: { p_code: string };
         // NULL = codigo invalido/usado/expirado (migracion 0600: el fallo se registra, no lanza).

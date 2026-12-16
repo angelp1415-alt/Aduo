@@ -99,7 +99,8 @@ export function NewExpenseForm({
   const [categoryId, setCategoryId] = useState('');
   // Factura escaneada (1700) y sugerencia de categoria: la sugerencia solo decide mientras la persona no elija una.
   const [scanOpen, setScanOpen] = useState(false);
-  const [invoice, setInvoice] = useState<{ text: string; ncf: string; rnc: string } | null>(null);
+  const [invoice, setInvoice] = useState<{ text: string; ncf: string; rnc: string; merchant: string } | null>(null);
+  const [merchantText, setMerchantText] = useState('');
   const [merchantCategoryId, setMerchantCategoryId] = useState<string | null>(null);
   const userPickedCategory = useRef(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -134,8 +135,8 @@ export function NewExpenseForm({
   }, [systemKeyboard, decimal]);
 
   const suggestions = useMemo(
-    () => suggestCategories({ categories, merchantCategoryId, note, recentCategoryIds }),
-    [categories, merchantCategoryId, note, recentCategoryIds],
+    () => suggestCategories({ categories, merchantCategoryId, merchantText, note, recentCategoryIds }),
+    [categories, merchantCategoryId, merchantText, note, recentCategoryIds],
   );
   const suggestedIds = useMemo(
     () => new Set(suggestions.filter((s) => s.confidence !== 'low').map((s) => s.categoryId)),
@@ -198,8 +199,10 @@ export function NewExpenseForm({
         setDateChoice('otra');
       }
     }
-    setNote((n) => n || `Factura ${result.ncf} · RNC ${result.rnc}`);
-    setInvoice({ text, ncf: result.ncf, rnc: result.rnc });
+    const merchantName = result.merchant?.label ?? '';
+    setNote((n) => n || (merchantName ? `${merchantName} · Factura ${result.ncf}` : `Factura ${result.ncf} · RNC ${result.rnc}`));
+    setInvoice({ text, ncf: result.ncf, rnc: result.rnc, merchant: merchantName });
+    setMerchantText(result.merchant ? `${result.merchant.label} ${result.merchant.activity}` : '');
     setMerchantCategoryId(result.merchantCategoryId);
     setErrors((e) => ({ ...e, amount: undefined, form: undefined }));
   }
@@ -265,8 +268,10 @@ export function NewExpenseForm({
           <div className="flex items-center gap-3 rounded-md bg-accent-soft px-3 py-2" role="status">
             <ScanLine size={22} className="flex-none text-accent" aria-hidden="true" />
             <span className="min-w-0 flex-1 text-[13px] font-semibold">
-              Factura {invoice.ncf}
-              <span className="block text-muted">RNC {invoice.rnc}</span>
+              {invoice.merchant || `Factura ${invoice.ncf}`}
+              <span className="block text-muted">
+                {invoice.merchant ? `Factura ${invoice.ncf} · ` : ''}RNC {invoice.rnc}
+              </span>
             </span>
             <button
               type="button"
@@ -275,6 +280,7 @@ export function NewExpenseForm({
               onClick={() => {
                 setInvoice(null);
                 setMerchantCategoryId(null);
+                setMerchantText('');
               }}
             >
               <X size={20} aria-hidden="true" />

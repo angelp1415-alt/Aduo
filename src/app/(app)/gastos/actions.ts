@@ -203,6 +203,8 @@ export type InvoiceInspection =
       date: string | null;
       /** Categoria del ultimo gasto de este comercio (memoria), si sigue activa. */
       merchantCategoryId: string | null;
+      /** Nombre y actividad del comercio segun el registro publico de la DGII (1800), si se conoce. */
+      merchant: { label: string; activity: string } | null;
       /** La factura ya esta registrada en la pareja. */
       duplicate: { spentOn: string } | null;
     }
@@ -222,7 +224,7 @@ export async function inspectInvoiceAction(text: string): Promise<InvoiceInspect
   if (!parsed.ok) return { ok: false, error: INVOICE_QR_MESSAGES[parsed.error] };
   const { rnc, ncf, amountCents, date } = parsed.invoice;
 
-  const [dupRes, lastRes, catsRes] = await Promise.all([
+  const [dupRes, lastRes, catsRes, merchantRes] = await Promise.all([
     supabase
       .from('expenses')
       .select('spent_on')
@@ -239,6 +241,8 @@ export async function inspectInvoiceAction(text: string): Promise<InvoiceInspect
       .limit(1)
       .maybeSingle(),
     supabase.from('categories').select('id').eq('couple_id', coupleId).eq('is_active', true),
+    // Registro de comercios (1800): una pista opcional; si falla o no hay dato, la factura se lee igual.
+    supabase.rpc('merchant_lookup', { p_rnc: rnc }),
   ]);
   if (dupRes.error || lastRes.error || catsRes.error) return { ok: false, error: dbErrorMessage(dupRes.error ?? lastRes.error ?? catsRes.error) };
 
@@ -254,6 +258,7 @@ export async function inspectInvoiceAction(text: string): Promise<InvoiceInspect
     amountCents,
     date: usableDate,
     merchantCategoryId: last && active.has(last) ? last : null,
+    merchant: merchantRes.error ? null : (merchantRes.data?.[0] ?? null),
     duplicate: dupRes.data ? { spentOn: dupRes.data.spent_on } : null,
   };
 }

@@ -50,3 +50,16 @@ Los DOWN estan comentados al final de cada archivo. Solo son validos si todas la
 - Verificacion tras aplicar: 2 columnas, 2 indices, 1 constraint `ck_expenses_invoice_ref`, `has_column_privilege('authenticated',
   'public.expenses','merchant_rnc','UPDATE') = false`.
 - Cambio de cabecera: `Permissions-Policy: camera=(self)` (antes `camera=()`) para poder usar la camara en el escaner.
+
+---
+
+## Migracion 1800 (v0.5.0) - registro de comercios (DGII) para sugerir categorias
+
+- Archivo: `supabase/migrations/20261216001800_merchant_registry.sql` (md5 `eeaa167a9f63284e8cedafb6ea47036f`). Aditiva e idempotente:
+  tabla PRIVADA `private.merchant_registry` (RLS sin politicas + REVOKE a clientes) y `public.merchant_lookup(p_rnc)`
+  (SECURITY DEFINER, `search_path=''`, solo `authenticated` con pareja activa, formato validado, una fila por consulta).
+- Prueba: `supabase/tests/13_merchant_registry.test.sql` (ejecutada y OK en `aduo-dev`).
+- Estado: aplicada en `aduo-dev` con una muestra de 24 comercios. **No aplicada en produccion.** Orden en produccion:
+  1) aplicar la 1800, 2) cargar el registro con `scripts/rnc/` (ver su README; la hace el dueno con su `DATABASE_URL`), 3) desplegar.
+  Si se despliega antes de cargar, la app funciona igual (sin nombre de comercio ni pista) y la sugerencia por memoria sigue activa.
+- Verificacion: tabla sin acceso para `authenticated`/`anon`; `merchant_lookup` devuelve 0 filas a quien no tiene pareja.

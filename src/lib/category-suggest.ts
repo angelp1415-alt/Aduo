@@ -24,6 +24,8 @@ export interface Suggestion {
 
 export interface SuggestInput {
   categories: SuggestCategory[];
+  /** Texto del comercio segun el registro de la DGII (nombre + actividad). Cuenta como pista, no como nota de la persona. */
+  merchantText?: string;
   /** Categoria del ultimo gasto del mismo comercio (RNC), si existe. */
   merchantCategoryId?: string | null;
   note?: string;
@@ -52,25 +54,25 @@ interface Concept {
 
 const CONCEPTS: Concept[] = [
   {
-    words: ['super', 'supermercado', 'colmado', 'jumbo', 'sirena', 'bravo', 'nacional', 'pola', 'carrefour', 'mercado', 'compras', 'comida', 'almuerzo', 'cena', 'desayuno', 'restaurante', 'pizza', 'pollo', 'cafeteria', 'delivery'],
+    words: ['super', 'supermercado', 'colmado', 'jumbo', 'sirena', 'bravo', 'pola', 'hipermer', 'supermerc', 'minimarket', 'panaderia', 'carniceria', 'frutas', 'verduras', 'bebidas', 'carrefour', 'mercado', 'compras', 'comida', 'almuerzo', 'cena', 'desayuno', 'restaur', 'pizza', 'pollo', 'cafeteria', 'delivery', 'comida rapida', 'heladeria', 'reposteria'],
     categories: ['aliment', 'comida', 'super', 'mercad', 'colmado', 'merienda', 'restaurante'],
   },
   {
-    words: ['gasolina', 'combustible', 'bomba', 'peaje', 'uber', 'taxi', 'guagua', 'metro', 'parqueo', 'estacionamiento', 'motoconcho', 'carro', 'vehiculo', 'aceite', 'gasoil'],
+    words: ['gasolina', 'combustible', 'bomba', 'peaje', 'uber', 'taxi', 'guagua', 'metro', 'parqueo', 'estacionamiento', 'motoconcho', 'carro', 'aceite', 'gasoil', 'combusti', 'estacion de servicio', 'lubricante', 'taller mecanico', 'repuestos'],
     categories: ['transport', 'gasolina', 'combustible', 'vehic', 'carro', 'movilidad'],
   },
   {
-    words: ['farmacia', 'medicina', 'medico', 'doctor', 'clinica', 'hospital', 'laboratorio', 'dentista', 'consulta', 'seguro medico', 'senasa'],
+    words: ['farmacia', 'medicina', 'medico', 'doctor', 'clinica', 'hospital', 'laboratorio', 'dentista', 'consulta', 'seguro medico', 'senasa', 'farmac', 'odontolog', 'laborator', 'optica', 'ars', 'salud', 'diagnostico', 'psicolog'],
     categories: ['salud', 'farmacia', 'medic'],
   },
-  { words: ['edesur', 'edeeste', 'edenorte', 'luz', 'electricidad', 'energia'], categories: ['luz', 'electric', 'energia'] },
-  { words: ['caasd', 'coraasan', 'agua', 'inapa'], categories: ['agua'] },
+  { words: ['edesur', 'edeeste', 'edenorte', 'luz', 'electricidad', 'energia electr', 'distribucion de energia'], categories: ['luz', 'electric', 'energia'] },
+  { words: ['caasd', 'coraasan', 'agua', 'inapa', 'acueducto'], categories: ['agua'] },
   {
-    words: ['claro', 'altice', 'viva', 'wind', 'internet', 'cable', 'telefono', 'celular', 'recarga', 'plan movil'],
+    words: ['claro', 'altice', 'viva', 'wind', 'internet', 'cable', 'telefono', 'celular', 'recarga', 'plan movil', 'comunicacion', 'telecomunic', 'codetel', 'tricom'],
     categories: ['internet', 'telefon', 'celular', 'cable', 'comunicac'],
   },
   {
-    words: ['colegio', 'escuela', 'universidad', 'matricula', 'libros', 'utiles', 'curso', 'mensualidad escolar'],
+    words: ['colegio', 'escuela', 'universidad', 'matricula', 'libros', 'utiles', 'curso', 'mensualidad escolar', 'ensenanza', 'educacion', 'academia', 'instituto', 'libreria'],
     categories: ['educ', 'colegio', 'escuela', 'estudio'],
   },
   {
@@ -78,11 +80,11 @@ const CONCEPTS: Concept[] = [
     categories: ['hij', 'bebe', 'nino', 'nina', 'infantil'],
   },
   {
-    words: ['alquiler', 'renta', 'apartamento', 'condominio', 'mantenimiento', 'hipoteca'],
+    words: ['alquiler', 'renta', 'apartamento', 'condominio', 'hipoteca'],
     categories: ['apartamento', 'alquiler', 'renta', 'vivienda', 'hogar', 'casa', 'hipoteca'],
   },
   {
-    words: ['cine', 'netflix', 'spotify', 'salida', 'bar', 'concierto', 'diversion', 'fiesta', 'viaje'],
+    words: ['cine', 'netflix', 'spotify', 'salida', 'bar', 'concierto', 'diversion', 'fiesta', 'viaje', 'cinema', 'teatro', 'gimnasio', 'entretenimiento'],
     categories: ['ocio', 'entreten', 'diversion', 'salida', 'viaje', 'recreac'],
   },
 ];
@@ -97,6 +99,7 @@ function hasWord(normalizedNote: string, tokens: Set<string>, word: string): boo
 export function suggestCategories({
   categories,
   merchantCategoryId,
+  merchantText = '',
   note = '',
   recentCategoryIds = [],
   max = 3,
@@ -112,7 +115,7 @@ export function suggestCategories({
   if (merchantCategoryId) add(merchantCategoryId, 'merchant', 'high');
 
   // 2. Palabras de la nota.
-  const normalizedNote = normalizeText(note);
+  const normalizedNote = normalizeText(`${note} ${merchantText}`);
   if (normalizedNote) {
     const tokens = new Set(normalizedNote.split(' '));
     const normalizedNames = categories.map((c) => ({ id: c.id, name: normalizeText(c.name) }));
@@ -147,4 +150,12 @@ export function suggestCategories({
 export function preselectedSuggestion(suggestions: Suggestion[]): Suggestion | null {
   const first = suggestions[0];
   return first && first.confidence !== 'low' ? first : null;
+}
+
+/** true si el texto (nombre/actividad de un comercio) menciona algun tipo de gasto conocido. Lo usa el preparador del registro. */
+export function matchesAnyConcept(text: string): boolean {
+  const normalized = normalizeText(text);
+  if (!normalized) return false;
+  const tokens = new Set(normalized.split(' '));
+  return CONCEPTS.some((c) => c.words.some((w) => hasWord(normalized, tokens, w)));
 }

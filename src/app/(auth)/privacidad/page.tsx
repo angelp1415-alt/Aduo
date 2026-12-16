@@ -41,6 +41,11 @@ export default function PrivacyPage() {
         terceros.
       </p>
 
+      <p>
+        Para sugerirte una categoría al escanear una factura, consultamos el listado público de contribuyentes de la DGII:
+        a partir del RNC del comercio mostramos su nombre y su actividad. Esa consulta no incluye ningún dato tuyo.
+      </p>
+
       <h2>Dónde se guardan</h2>
       <p>
         Los datos se guardan en Supabase (base de datos y autenticación) y la app se sirve desde Vercel. Ambos usan
