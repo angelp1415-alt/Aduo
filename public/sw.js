@@ -80,3 +80,51 @@ self.addEventListener('fetch', (event) => {
   }
   // Resto (RSC payloads, /api, imagenes dinamicas): red normal, sin cache.
 });
+
+/* ---------------------------------------------------------------- Avisos push (v0.8.0)
+ * El servidor manda un JSON { title, body, tag, url }. Se valida todo: solo se muestran textos cortos y la ruta debe ser
+ * INTERNA (empieza con una sola "/"): un aviso nunca puede abrir otro sitio.
+ */
+function safeText(value, max) {
+  return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '';
+}
+function safePath(value) {
+  return typeof value === 'string' && /^\/(?!\/)[A-Za-z0-9\-._~\/?=&%]*$/.test(value) ? value : '/';
+}
+
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = {};
+  }
+  const title = safeText(data.title, 60) || 'Aduo';
+  const body = safeText(data.body, 160);
+  if (!body) return;
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      tag: safeText(data.tag, 40) || 'aduo',
+      renotify: true,
+      data: { url: safePath(data.url) },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = new URL(safePath(event.notification.data && event.notification.data.url), self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+      for (const client of windows) {
+        if (new URL(client.url).origin === self.location.origin && 'focus' in client) {
+          return client.focus().then(() => ('navigate' in client ? client.navigate(target) : undefined));
+        }
+      }
+      return self.clients.openWindow(target);
+    }),
+  );
+});

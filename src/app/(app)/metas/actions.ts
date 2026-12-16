@@ -5,6 +5,7 @@ import { todayIn } from '@/lib/dates';
 import { dbErrorMessage } from '@/lib/errors';
 import { fromCents } from '@/lib/money';
 import { getMoneyFormat } from '@/lib/money-server';
+import { scheduleNotify } from '@/lib/push-schedule';
 import { requireMembership } from '@/lib/session';
 import { contributionSchema, fieldErrors, goalSchema, updateGoalSchema, uuidField } from '@/lib/validation';
 
@@ -106,7 +107,7 @@ export async function addContributionAction(input: {
   // La meta debe ser de la pareja de la sesion.
   const { data: goal, error: goalError } = await s.supabase
     .from('goals')
-    .select('id')
+    .select('id, name')
     .eq('id', d.goalId)
     .eq('couple_id', s.coupleId)
     .maybeSingle();
@@ -122,6 +123,7 @@ export async function addContributionAction(input: {
     note: d.note,
   });
   if (error) return { error: dbErrorMessage(error) };
+  scheduleNotify(s, { event: 'goal', amountCents: d.amount, subject: goal.name });
   revalidatePath('/metas');
   return { ok: true };
 }

@@ -256,6 +256,49 @@ export type Database = {
         };
         Relationships: [];
       };
+      /** 2100: dispositivos con avisos push. Solo lectura/borrado propio; el alta es por RPC save_push_subscription. */
+      push_subscriptions: {
+        Row: {
+          id: string;
+          user_id: string;
+          endpoint: string;
+          p256dh: string;
+          auth: string;
+          user_agent: string | null;
+          created_at: string;
+          last_seen_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      notification_prefs: {
+        Row: {
+          user_id: string;
+          on_expense: boolean;
+          on_recurring: boolean;
+          on_goal: boolean;
+          show_amounts: boolean;
+          min_amount: number;
+          updated_at: string;
+        };
+        Insert: {
+          user_id?: string;
+          on_expense?: boolean;
+          on_recurring?: boolean;
+          on_goal?: boolean;
+          show_amounts?: boolean;
+          min_amount?: number;
+        };
+        Update: {
+          on_expense?: boolean;
+          on_recurring?: boolean;
+          on_goal?: boolean;
+          show_amounts?: boolean;
+          min_amount?: number;
+        };
+        Relationships: [];
+      };
       /** 2000: aportes a una meta (goal_id, couple_id y contributed_by inmutables para clientes). */
       goal_contributions: {
         Row: {
@@ -466,6 +509,20 @@ export type Database = {
       create_invitation: {
         Args: { p_ttl_hours?: number };
         Returns: { code: string; expires_at: string }[];
+      };
+      /** 2100: alta/actualizacion de un dispositivo push (si el navegador era de otra cuenta, pasa a la actual). */
+      save_push_subscription: {
+        Args: { p_endpoint: string; p_p256dh: string; p_auth: string; p_user_agent?: string | null };
+        Returns: undefined;
+      };
+      /** 2100: dispositivos de MI pareja activa (nunca los propios) que aceptan ese evento y monto. */
+      partner_push_targets: {
+        Args: { p_event: 'expense' | 'recurring' | 'goal'; p_amount?: number };
+        Returns: { endpoint: string; p256dh: string; auth: string; show_amounts: boolean }[];
+      };
+      prune_push_subscription: {
+        Args: { p_endpoint: string };
+        Returns: undefined;
       };
       /** 1900: confirma un vencimiento (crea el gasto y lo marca resuelto en una transaccion). Errores: recurring_not_found, invalid_month, invalid_amount, 23505 (ya resuelto). */
       confirm_recurring: {

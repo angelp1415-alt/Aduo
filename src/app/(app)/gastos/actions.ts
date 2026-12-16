@@ -8,6 +8,7 @@ import { expenseToastMessage, isAllowedPayer } from '@/lib/expenses';
 import { INVOICE_CURRENCY, INVOICE_QR_MESSAGES, parseInvoiceQr } from '@/lib/invoice-qr';
 import { fromCents, toCents } from '@/lib/money';
 import { getMoneyFormat } from '@/lib/money-server';
+import { scheduleNotify } from '@/lib/push-schedule';
 import { requireMembership } from '@/lib/session';
 import { EXPENSE_MIN_DATE, expenseSchema, fieldErrors, updateExpenseSchema, uuidField } from '@/lib/validation';
 
@@ -63,7 +64,8 @@ async function checkOwnership(
 
 export async function createExpenseAction(input: ExpenseInput): Promise<ExpenseActionResult> {
   // Sesion primero: "hoy" se calcula en la zona de la PAREJA (1500) y el monto con su moneda + el locale de la peticion.
-  const { supabase, coupleId, couple, members } = await requireMembership();
+  const session = await requireMembership();
+  const { supabase, coupleId, couple, members } = session;
   const money = await getMoneyFormat();
   const parsed = expenseSchema(todayIn(couple.timeZone), money).safeParse(input);
   if (!parsed.success) return { fieldErrors: fieldErrors<ExpenseField>(parsed.error) };
@@ -107,6 +109,9 @@ export async function createExpenseAction(input: ExpenseInput): Promise<ExpenseA
     .select('id')
     .single();
   if (error || !inserted) return { error: dbErrorMessage(error) };
+
+  // Aviso push a la pareja (no bloquea ni puede romper el guardado).
+  scheduleNotify(session, { event: 'expense', amountCents: data.amount, subject: category.name });
 
   // Porcentaje de la categoria en el mes del gasto, para el aviso de umbral del toast.
   const { start, end } = monthRange(monthOfDate(data.spentOn));

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { BadgeCheck, Globe, Hourglass, PiggyBank, ShieldAlert, UserMinus, UserPlus, Users } from 'lucide-react';
+import { BadgeCheck, Bell, Globe, Hourglass, PiggyBank, ShieldAlert, UserMinus, UserPlus, Users } from 'lucide-react';
 import { PageHeader, PageMain } from '@/components/layout/PageHeader';
 import { currentMonth, monthLabel } from '@/lib/budget';
 import { currencyName } from '@/lib/currency';
@@ -10,7 +10,10 @@ import { incomesForMonth, monthIso } from '@/lib/income';
 import { getMoneyFormat } from '@/lib/money-server';
 import { completedMembers, memberLabel } from '@/lib/profile';
 import { requireMembership } from '@/lib/session';
+import { pushConfigured } from '@/lib/push';
+import { toCents } from '@/lib/money';
 import { FinanceSettingsForm } from './FinanceSettingsForm';
+import { PushSettings, type PushPrefsView } from './PushSettings';
 import { LeaveCoupleButton } from './LeaveCoupleButton';
 
 export const metadata: Metadata = { title: 'Ajustes' };
@@ -22,6 +25,26 @@ export const metadata: Metadata = { title: 'Ajustes' };
 export default async function SettingsPage() {
   const { supabase, coupleId, coupleName, couple, members, formerMembers, user, profileCompleted, isPersonal } = await requireMembership();
   const money = await getMoneyFormat();
+
+  // Avisos push (2100): solo con otra persona en la pareja y con las claves del servidor configuradas.
+  const showPush = !isPersonal && pushConfigured();
+  let pushPrefs: PushPrefsView = { onExpense: true, onRecurring: true, onGoal: true, showAmounts: true, minAmount: '' };
+  if (showPush) {
+    const { data: p } = await supabase
+      .from('notification_prefs')
+      .select('on_expense, on_recurring, on_goal, show_amounts, min_amount')
+      .eq('user_id', user.id)
+      .maybeSingle();
+    if (p) {
+      pushPrefs = {
+        onExpense: p.on_expense,
+        onRecurring: p.on_recurring,
+        onGoal: p.on_goal,
+        showAmounts: p.show_amounts,
+        minAmount: toCents(p.min_amount) > 0 ? money.input(toCents(p.min_amount)) : '',
+      };
+    }
+  }
 
   // Fondo comun (1300): lo que rige HOY y los ingresos del mes en curso (los mismos que ya ve la pareja en Presupuesto).
   const month = currentMonth(couple.timeZone);
@@ -130,6 +153,19 @@ export default async function SettingsPage() {
           )}
         </section>
         )}
+
+        {showPush ? (
+          <section className="card grid gap-3" aria-labelledby="h-avisos">
+            <div className="flex items-center gap-3">
+              <span className="icon-box" aria-hidden="true">
+                <Bell size={24} />
+              </span>
+              <h2 id="h-avisos">Avisos</h2>
+            </div>
+            <p className="text-muted">Recibe una notificación cuando tu pareja registre un pago, aunque no tengas Aduo abierta.</p>
+            <PushSettings initial={pushPrefs} />
+          </section>
+        ) : null}
 
         <section className="card grid gap-3" aria-labelledby="h-moneda">
           <div className="flex items-center gap-3">

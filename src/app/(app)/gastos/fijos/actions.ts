@@ -4,10 +4,11 @@ import { revalidatePath } from 'next/cache';
 import { isValidIsoDate, todayIn } from '@/lib/dates';
 import { dbErrorMessage } from '@/lib/errors';
 import { isAllowedPayer } from '@/lib/expenses';
-import { fromCents } from '@/lib/money';
+import { fromCents, toCents } from '@/lib/money';
 import { getMoneyFormat } from '@/lib/money-server';
 import { addMonths, dueDateFor, monthStartOf, pendingOccurrences, startMonthAfter } from '@/lib/recurring';
 import { loadRecurring } from '@/lib/recurring-data';
+import { scheduleNotify } from '@/lib/push-schedule';
 import { requireMembership } from '@/lib/session';
 import { EXPENSE_MIN_DATE, fieldErrors, moneyField, recurringSchema, updateRecurringSchema, uuidField } from '@/lib/validation';
 
@@ -144,6 +145,13 @@ export async function confirmRecurringAction(input: { recurringId: string; dueMo
     p_amount: amount,
   });
   if (error) return { error: dbErrorMessage(error) };
+
+  // Aviso a la pareja: el monto confirmado (el habitual o el cambiado) y la categoria del fijo.
+  const row = data.rows.find((r) => r.id === target.recurringId);
+  if (row) {
+    const { data: cat } = await s.supabase.from('categories').select('name').eq('id', row.category_id).eq('couple_id', s.coupleId).maybeSingle();
+    scheduleNotify(s, { event: 'recurring', amountCents: amount === null ? toCents(row.amount) : toCents(amount), subject: cat?.name ?? 'Gasto fijo' });
+  }
   revalidatePath('/', 'layout');
   return { ok: true };
 }

@@ -87,3 +87,17 @@ Los DOWN estan comentados al final de cada archivo. Solo son validos si todas la
 - Prueba: `supabase/tests/15_goals_contributions.test.sql` (ejecutada y OK en `aduo-dev`).
 - Estado: aplicada en `aduo-dev`. **No aplicada en produccion.** Orden: 1) aplicar la 2000, 2) desplegar. Si el codigo sale antes, la
   pantalla de Metas daria error (consulta columnas/tabla nuevas).
+
+---
+
+## Migracion 2100 (v0.8.0) - avisos push a la pareja (Web Push)
+
+- Archivo: `supabase/migrations/20261217002100_push_notifications.sql` (md5 `e0e2ca3a093ae95b6bbd3aae51db6b52`). Aditiva e idempotente:
+  `push_subscriptions` (solo lectura/borrado propio; el alta es por RPC), `notification_prefs` y 3 RPC SECURITY DEFINER
+  (`save_push_subscription`, `partner_push_targets`, `prune_push_subscription`) solo para `authenticated`.
+- Prueba: `supabase/tests/16_push_notifications.test.sql` (ejecutada y OK en `aduo-dev`).
+- Estado: aplicada en `aduo-dev`. **No aplicada en produccion.**
+- Variables de Vercel (produccion): `NEXT_PUBLIC_VAPID_PUBLIC_KEY` (publica, tipo plain) y `VAPID_PRIVATE_KEY` (SECRETA, tipo
+  sensitive; la pega el dueno). Generar un par NUEVO para produccion: `npx web-push generate-vapid-keys`. `VAPID_SUBJECT` es opcional
+  (si no es `https://` o `mailto:` se usa el sitio). Sin las dos claves la funcion queda apagada: Ajustes no muestra "Avisos" y nada se envia.
+- Orden: 1) aplicar la 2100, 2) crear las variables, 3) desplegar (la clave publica se incrusta al construir: sin redespliegue no aplica).
