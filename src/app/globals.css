@@ -220,6 +220,10 @@
     transform-origin: left;
     animation: bar-grow 0.4s ease-out both;
   }
+  /* Barra de metas: sin la marca del 80 % (eso es del presupuesto). */
+  .bar-goal::after {
+    display: none;
+  }
   .bar::after {
     content: '';
     position: absolute;

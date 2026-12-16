@@ -231,7 +231,10 @@ export type Database = {
           name: string;
           target_total: number;
           monthly_contribution: number;
+          /** 2000: SIN USO. El ahorro es la suma de goal_contributions. */
           accumulated: number;
+          target_date: string | null;
+          is_paused: boolean;
           created_at: string;
           updated_at: string;
         };
@@ -241,13 +244,44 @@ export type Database = {
           name: string;
           target_total: number;
           monthly_contribution?: number;
-          accumulated?: number;
+          target_date?: string | null;
+          is_paused?: boolean;
         };
         Update: {
           name?: string;
           target_total?: number;
           monthly_contribution?: number;
-          accumulated?: number;
+          target_date?: string | null;
+          is_paused?: boolean;
+        };
+        Relationships: [];
+      };
+      /** 2000: aportes a una meta (goal_id, couple_id y contributed_by inmutables para clientes). */
+      goal_contributions: {
+        Row: {
+          id: string;
+          couple_id: string;
+          goal_id: string;
+          amount: number;
+          contributed_on: string;
+          note: string | null;
+          contributed_by: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          couple_id: string;
+          goal_id: string;
+          amount: number;
+          contributed_on: string;
+          note?: string | null;
+          contributed_by?: string;
+        };
+        Update: {
+          amount?: number;
+          contributed_on?: string;
+          note?: string | null;
         };
         Relationships: [];
       };

@@ -75,3 +75,15 @@ Los DOWN estan comentados al final de cada archivo. Solo son validos si todas la
 - Prueba: `supabase/tests/14_recurring_expenses.test.sql` (ejecutada y OK en `aduo-dev`).
 - Estado: aplicada en `aduo-dev`. **No aplicada en produccion.** Orden: 1) aplicar la 1900, 2) desplegar. Si el codigo sale antes que la
   migracion, el Inicio sigue funcionando (la tarjeta de fijos tolera el fallo) pero la pagina /gastos/fijos daria error.
+
+---
+
+## Migracion 2000 (v0.7.0) - metas de ahorro con aportes
+
+- Archivo: `supabase/migrations/20261217002000_goals_contributions.sql` (md5 `19cefbd959f4876d562be3a612a45710`). Aditiva e idempotente:
+  `goals.target_date` y `goals.is_paused`, `UNIQUE (couple_id, id)` en goals, tabla `goal_contributions` (RLS por pareja, FK compuestas
+  por pareja, GRANT minimo: `goal_id`, `couple_id` y `contributed_by` inmutables) y se retira el UPDATE de `goals.accumulated`
+  (el ahorro es la suma de los aportes; esa columna ya no se usa). No hay metas en produccion: sin backfill.
+- Prueba: `supabase/tests/15_goals_contributions.test.sql` (ejecutada y OK en `aduo-dev`).
+- Estado: aplicada en `aduo-dev`. **No aplicada en produccion.** Orden: 1) aplicar la 2000, 2) desplegar. Si el codigo sale antes, la
+  pantalla de Metas daria error (consulta columnas/tabla nuevas).

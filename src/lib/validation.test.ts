@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { PERSONAL_COUPLE_NAME } from './personal';
 import {
   categorySchema,
+  contributionSchema,
+  goalSchema,
   financeSettingsSchema,
   setCategorySharedSchema,
   setGroupSharedSchema,
@@ -287,5 +289,38 @@ describe('esquemas de dinero por locale (1500)', () => {
     const eur = makeMoneyFormat('EUR', 'es-ES');
     expect(categorySchema(eur).safeParse({ name: 'Luz', frequency: 'mensual', planned: '83,33' }).data?.planned).toBe(8_333);
     expect(categorySchema(eur).safeParse({ name: 'Luz', frequency: 'mensual', planned: '1.000' }).data?.planned).toBe(100_000);
+  });
+});
+
+describe('metas de ahorro (2000)', () => {
+  const money = makeMoneyFormat('DOP', 'es-DO');
+  const today = '2026-12-16';
+  const goalId = '11111111-1111-4111-8111-111111111111';
+
+  it('meta valida: nombre, objetivo y fecha opcional', () => {
+    const r = goalSchema(today, money).safeParse({ name: '  Viaje  ', target: '50,000', targetDate: '2027-06-30', monthly: '' });
+    expect(r.success).toBe(true);
+    expect(r.data).toMatchObject({ name: 'Viaje', target: 5_000_000, targetDate: '2027-06-30', monthly: 0 });
+    const sinFecha = goalSchema(today, money).safeParse({ name: 'Auto', target: '1000', monthly: '' });
+    expect(sinFecha.success).toBe(true);
+    expect(sinFecha.data?.targetDate ?? null).toBeNull();
+  });
+  it('rechaza nombre vacio, objetivo 0 y fecha pasada o invalida', () => {
+    const bad = (over: Record<string, string>) =>
+      goalSchema(today, money).safeParse({ name: 'Viaje', target: '1000', monthly: '', ...over }).success;
+    expect(bad({ name: '   ' })).toBe(false);
+    expect(bad({ target: '0' })).toBe(false);
+    expect(bad({ targetDate: '2026-12-15' })).toBe(false);
+    expect(bad({ targetDate: '2027-02-31' })).toBe(false);
+    expect(bad({ targetDate: '2026-12-16' })).toBe(true);
+  });
+  it('aporte: monto > 0, fecha real y no futura', () => {
+    const ok = contributionSchema(today, money).safeParse({ goalId, amount: '2,500.50', contributedOn: '2026-12-10', note: ' hola ' });
+    expect(ok.data).toMatchObject({ amount: 250_050, contributedOn: '2026-12-10', note: 'hola' });
+    const bad = (over: Record<string, string>) =>
+      contributionSchema(today, money).safeParse({ goalId, amount: '10', contributedOn: '2026-12-10', ...over }).success;
+    expect(bad({ amount: '0' })).toBe(false);
+    expect(bad({ contributedOn: '2026-12-17' })).toBe(false);
+    expect(bad({ goalId: 'no-es-uuid' })).toBe(false);
   });
 });

@@ -276,6 +276,52 @@ export const expenseSchema = (today: string, money: MoneyParser) =>
 export const updateExpenseSchema = (today: string, money: MoneyParser) =>
   expenseSchema(today, money).extend({ id: uuidField });
 
+/* ------------------------------------------------------------------ Metas de ahorro (2000) */
+
+const isoDateField = (message: string) =>
+  z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v ? v : null))
+    .refine((v) => v === null || isValidIsoDate(v), { error: message });
+
+/** Meta: nombre, monto objetivo > 0, fecha limite opcional (hoy o futura) y aporte mensual planeado (0 = sin plan). */
+export const goalSchema = (today: string, money: MoneyParser) =>
+  z.object({
+    name: z
+      .string({ error: 'Escribe el nombre de la meta' })
+      .trim()
+      .min(1, { error: 'Escribe el nombre de la meta' })
+      .max(80, { error: 'El nombre: máximo 80 caracteres' }),
+    target: moneyField({ positive: true }, money),
+    targetDate: isoDateField('La fecha no es válida').refine((v) => v === null || v >= today, {
+      error: 'La fecha límite no puede ser pasada',
+    }),
+    monthly: moneyField({ positive: false, emptyAsZero: true }, money),
+  });
+
+export const updateGoalSchema = (today: string, money: MoneyParser) =>
+  goalSchema(today, money).extend({ id: uuidField, isPaused: z.boolean() });
+
+/** Aporte a una meta: monto > 0 y fecha real, no futura. */
+export const contributionSchema = (today: string, money: MoneyParser) =>
+  z.object({
+    goalId: uuidField,
+    amount: moneyField({ positive: true }, money),
+    contributedOn: z
+      .string({ error: 'Elige la fecha' })
+      .refine(isValidIsoDate, { error: 'La fecha no es válida' })
+      .refine((v) => v >= EXPENSE_MIN_DATE, { error: 'La fecha es demasiado antigua' })
+      .refine((v) => v <= today, { error: 'La fecha no puede ser futura' }),
+    note: z
+      .string()
+      .trim()
+      .max(200, { error: 'La nota: máximo 200 caracteres' })
+      .optional()
+      .transform((v) => (v ? v : null)),
+  });
+
 /* ------------------------------------------------------------------ Gastos fijos (1900) */
 
 /** Plantilla de un gasto fijo mensual. El mes de inicio NO viene del cliente: lo calcula el servidor. */
