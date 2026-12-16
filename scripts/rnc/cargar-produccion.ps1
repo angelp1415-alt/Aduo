@@ -21,7 +21,9 @@ Write-Host "2) Escribe la clave de tu base de datos (no se vera mientras escribe
 $secure = Read-Host "Clave de la base" -AsSecureString
 $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
 $encoded = [System.Uri]::EscapeDataString($plain)
-$env:DATABASE_URL = $template.Replace("[YOUR-PASSWORD]", $encoded)
+$placeholder = "\[YOUR[-_ A-Za-z]*PASSWORD\]"
+if ($template -notmatch $placeholder) { Write-Host "La cadena no trae el marcador [YOUR-...PASSWORD]. Copiala tal cual desde Supabase." -ForegroundColor Red; exit 1 }
+$env:DATABASE_URL = [regex]::Replace($template, $placeholder, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $encoded })
 $plain = $null
 
 try {
