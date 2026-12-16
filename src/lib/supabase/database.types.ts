@@ -172,6 +172,58 @@ export type Database = {
           },
         ];
       };
+      /** 1900: plantilla de un gasto fijo. start_month/couple_id son inmutables para clientes. */
+      recurring_expenses: {
+        Row: {
+          id: string;
+          couple_id: string;
+          category_id: string;
+          paid_by: string;
+          amount: number;
+          day_of_month: number;
+          note: string | null;
+          start_month: string;
+          is_active: boolean;
+          created_by: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          couple_id: string;
+          category_id: string;
+          paid_by: string;
+          amount: number;
+          day_of_month: number;
+          note?: string | null;
+          start_month: string;
+          is_active?: boolean;
+          created_by?: string;
+        };
+        Update: {
+          category_id?: string;
+          paid_by?: string;
+          amount?: number;
+          day_of_month?: number;
+          note?: string | null;
+          is_active?: boolean;
+        };
+        Relationships: [];
+      };
+      recurring_occurrences: {
+        Row: {
+          recurring_id: string;
+          couple_id: string;
+          due_month: string;
+          status: 'confirmed' | 'skipped';
+          expense_id: string | null;
+          resolved_by: string;
+          resolved_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       goals: {
         Row: {
           id: string;
@@ -380,6 +432,15 @@ export type Database = {
       create_invitation: {
         Args: { p_ttl_hours?: number };
         Returns: { code: string; expires_at: string }[];
+      };
+      /** 1900: confirma un vencimiento (crea el gasto y lo marca resuelto en una transaccion). Errores: recurring_not_found, invalid_month, invalid_amount, 23505 (ya resuelto). */
+      confirm_recurring: {
+        Args: { p_recurring_id: string; p_due_month: string; p_spent_on: string; p_amount?: number | null };
+        Returns: string;
+      };
+      skip_recurring: {
+        Args: { p_recurring_id: string; p_due_month: string };
+        Returns: undefined;
       };
       /** 1800: datos publicos del comercio (DGII) por RNC; vacio si no se conoce o no hay pareja activa. */
       merchant_lookup: {

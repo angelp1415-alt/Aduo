@@ -276,6 +276,30 @@ export const expenseSchema = (today: string, money: MoneyParser) =>
 export const updateExpenseSchema = (today: string, money: MoneyParser) =>
   expenseSchema(today, money).extend({ id: uuidField });
 
+/* ------------------------------------------------------------------ Gastos fijos (1900) */
+
+/** Plantilla de un gasto fijo mensual. El mes de inicio NO viene del cliente: lo calcula el servidor. */
+export const recurringSchema = (money: MoneyParser) =>
+  z.object({
+    amount: moneyField({ positive: true }, money),
+    categoryId: z.uuid({ error: 'Elige una categoría' }),
+    paidBy: z.uuid({ error: 'Elige quién paga' }),
+    dayOfMonth: z.coerce
+      .number({ error: 'Elige el día del mes' })
+      .int({ error: 'El día debe ser un número entero' })
+      .min(1, { error: 'El día va de 1 a 31' })
+      .max(31, { error: 'El día va de 1 a 31' }),
+    note: z
+      .string()
+      .trim()
+      .max(500, { error: 'La nota: máximo 500 caracteres' })
+      .optional()
+      .transform((v) => (v ? v : null)),
+  });
+
+export const updateRecurringSchema = (money: MoneyParser) =>
+  recurringSchema(money).extend({ id: uuidField, isActive: z.boolean() });
+
 /* ------------------------------------------------------------------ Fondo comun y reparto (1300) */
 
 /**

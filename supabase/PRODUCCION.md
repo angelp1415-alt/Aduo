@@ -63,3 +63,15 @@ Los DOWN estan comentados al final de cada archivo. Solo son validos si todas la
   1) aplicar la 1800, 2) cargar el registro con `scripts/rnc/` (ver su README; la hace el dueno con su `DATABASE_URL`), 3) desplegar.
   Si se despliega antes de cargar, la app funciona igual (sin nombre de comercio ni pista) y la sugerencia por memoria sigue activa.
 - Verificacion: tabla sin acceso para `authenticated`/`anon`; `merchant_lookup` devuelve 0 filas a quien no tiene pareja.
+
+---
+
+## Migracion 1900 (v0.6.0) - gastos recurrentes (fijos)
+
+- Archivo: `supabase/migrations/20261217001900_recurring_expenses.sql` (md5 `4239023cb1f3b523683f8361e17a37d5`). Aditiva e idempotente:
+  tablas `recurring_expenses` (plantilla) y `recurring_occurrences` (vencimiento resuelto, PK por fijo+mes), RLS por pareja, GRANT de
+  columnas minimo (couple_id y start_month inmutables) y `confirm_recurring` / `skip_recurring` (SECURITY INVOKER: crean el gasto y
+  el vencimiento en una sola transaccion; doble confirmacion = 23505 sin gasto duplicado).
+- Prueba: `supabase/tests/14_recurring_expenses.test.sql` (ejecutada y OK en `aduo-dev`).
+- Estado: aplicada en `aduo-dev`. **No aplicada en produccion.** Orden: 1) aplicar la 1900, 2) desplegar. Si el codigo sale antes que la
+  migracion, el Inicio sigue funcionando (la tarjeta de fijos tolera el fallo) pero la pagina /gastos/fijos daria error.

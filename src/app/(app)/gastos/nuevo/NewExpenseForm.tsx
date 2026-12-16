@@ -8,12 +8,14 @@ import { usePersonal } from '@/components/personal/PersonalProvider';
 import { useCoupleTimeZone, useMoney } from '@/components/money/MoneyProvider';
 import { CategoryIcon } from '@/components/ui/CategoryIcon';
 import { Select } from '@/components/ui/Select';
+import { Toggle } from '@/components/ui/Toggle';
 import { addDays, shortDate, todayIn } from '@/lib/dates';
 import { appAlert, appToast, appUndoToast } from '@/lib/dialogs';
 import { displayAmount, fromLocaleTyping, pressKey, sanitizeAmount, toLocaleTyping, type KeypadKey } from '@/lib/keypad';
 import { preselectedSuggestion, suggestCategories } from '@/lib/category-suggest';
 import { parseAmount } from '@/lib/money';
 import { EXPENSE_MIN_DATE } from '@/lib/validation';
+import { createRecurringAction } from '../fijos/actions';
 import {
   createExpenseAction,
   deleteExpenseAction,
@@ -103,6 +105,8 @@ export function NewExpenseForm({
   const [merchantText, setMerchantText] = useState('');
   const [merchantCategoryId, setMerchantCategoryId] = useState<string | null>(null);
   const userPickedCategory = useRef(false);
+  // 1900: "Repetir cada mes" crea un gasto fijo que empieza el mes SIGUIENTE (este primer gasto ya queda registrado).
+  const [repeat, setRepeat] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [paidBy, setPaidBy] = useState(members.find((m) => m.isMe)?.userId ?? members[0]?.userId ?? '');
   const [dateChoice, setDateChoice] = useState<DateChoice>('hoy');
@@ -235,6 +239,22 @@ export function NewExpenseForm({
 
     if (result.created) {
       rememberPayer(paidBy);
+      if (repeat) {
+        const spent = spentOn();
+        try {
+          const rec = await createRecurringAction({
+            amount: money.input(amountCents),
+            categoryId,
+            paidBy,
+            dayOfMonth: Number(spent.slice(8, 10)),
+            note,
+            startAfterSpentOn: spent,
+          });
+          if (!rec.ok) void appToast('Gasto guardado, pero no pudimos programar la repetición', 'warning');
+        } catch {
+          void appToast('Gasto guardado, pero no pudimos programar la repetición', 'warning');
+        }
+      }
       try {
         navigator.vibrate?.(20);
       } catch {
@@ -505,6 +525,14 @@ export function NewExpenseForm({
           />
           {errors.note ? <p className="field-error">{errors.note}</p> : null}
         </div>
+
+        <Toggle
+          id={`${ids}-repetir`}
+          label="Repetir cada mes"
+          hint="Para la renta, la luz o el colegio: te lo recordaremos para confirmarlo."
+          checked={repeat}
+          onChange={setRepeat}
+        />
       </section>
 
       <div className="sticky-cta sticky-cta--above-nav">

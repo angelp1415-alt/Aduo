@@ -66,6 +66,13 @@ describe('moneda y zona horaria (1500)', () => {
     expect(dbErrorMessage({ message: 'duplicate key ... "otro"', code: '23505' })).toBe('Ya existe un elemento con ese nombre.');
   });
 
+  it('gasto fijo ya resuelto (23505) y no encontrado', () => {
+    expect(dbErrorMessage({ message: 'duplicate key value violates unique constraint "recurring_occurrences_pkey"', code: '23505' })).toBe(
+      'Ese gasto fijo ya fue confirmado u omitido este mes.',
+    );
+    expect(dbErrorMessage({ message: 'recurring_not_found', code: 'P0002' })).toBe('No encontramos ese gasto fijo.');
+  });
+
   it('currency_immutable (23514) por RPC o por UPDATE directo', () => {
     const msg = 'La moneda de la pareja no se puede cambiar después de crearla.';
     expect(rpcErrorMessage({ message: 'currency_immutable', code: '23514' })).toBe(msg);

@@ -38,8 +38,12 @@ import { getMoneyFormat } from '@/lib/money-server';
 import { completedMembers, incomeHeading, leftPartnerText, partnerState, pendingPartnerText } from '@/lib/profile';
 import { requireMembership } from '@/lib/session';
 import { MOTTO, tipOfDay } from '@/lib/tips';
+import { pendingOccurrences } from '@/lib/recurring';
+import { loadRecurring } from '@/lib/recurring-data';
 import { AlertList } from './AlertList';
 import { BalanceCard } from './BalanceCard';
+import { PendingList } from './gastos/fijos/PendingList';
+import type { PendingView } from './gastos/fijos/types';
 import { MonthNav, parseMonthParam } from './presupuesto/MonthNav';
 
 /**
@@ -60,7 +64,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   const monthStr = monthIso(month);
 
-  const [groupsRes, categoriesRes, expensesRes, incomeRes] = await Promise.all([
+  const todayStr = todayIn(couple.timeZone);
+  const [groupsRes, categoriesRes, expensesRes, incomeRes, recurring] = await Promise.all([
     supabase.from('budget_groups').select('id, name, kind, sort_order').eq('couple_id', coupleId),
     supabase
       .from('categories')
@@ -78,6 +83,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       .select('month, member_id, display_name, base_income, replace_amount, added, subtracted, effective_income')
       .eq('couple_id', coupleId)
       .eq('month', monthStr),
+    // 1900: gastos fijos por confirmar (si la tabla falla, el inicio sigue funcionando sin esa tarjeta).
+    loadRecurring(supabase, coupleId, todayStr).catch(() => null),
   ]);
   if (groupsRes.error || categoriesRes.error || expensesRes.error || incomeRes.error) {
     throw new Error('No se pudo cargar el resumen');
@@ -138,7 +145,21 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const needsExpense = !needsIncome && !needsPlan && !hasExpenses;
   const names = doneMembers.map((m) => m.display_name).join(' y ');
   const monthParam = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
-  const tip = tipOfDay(todayIn(couple.timeZone));
+  const tip = tipOfDay(todayStr);
+  const categoryNames = new Map(categoriesRes.data.map((c) => [c.id, c.name]));
+  const recurringById = new Map((recurring?.rows ?? []).map((r) => [r.id, r]));
+  const pendingAll: PendingView[] = recurring
+    ? pendingOccurrences(recurring.items, recurring.resolved, todayStr).map((p) => {
+        const r = recurringById.get(p.recurringId);
+        return {
+          ...p,
+          categoryName: categoryNames.get(r?.category_id ?? '') ?? 'Gasto fijo',
+          note: r?.note ?? null,
+          amountCents: toCents(r?.amount ?? 0),
+        };
+      })
+    : [];
+  const pendingShown = pendingAll.slice(0, 3);
 
   return (
     <>
@@ -196,6 +217,18 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             </>
           )}
         </section>
+
+        {pendingShown.length > 0 ? (
+          <section className="grid gap-3" aria-labelledby="h-fijos-pend">
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 id="h-fijos-pend">Gastos fijos por confirmar</h2>
+              <Link href="/gastos/fijos" className="inline-flex min-h-tap items-center text-[13px] font-bold text-accent">
+                {pendingAll.length > pendingShown.length ? `Ver los ${pendingAll.length}` : 'Ver fijos'}
+              </Link>
+            </div>
+            <PendingList items={pendingShown} />
+          </section>
+        ) : null}
 
         {needsIncome ? (
           <GuideCard

@@ -3,6 +3,7 @@
  * Nunca mostrar el mensaje crudo: puede filtrar detalles internos.
  */
 export const INVOICE_DUPLICATE_MESSAGE = 'Esa factura ya está registrada.';
+export const RECURRING_RESOLVED_MESSAGE = 'Ese gasto fijo ya fue confirmado u omitido este mes.';
 
 const RPC_MESSAGES: Record<string, string> = {
   invalid_name: 'Revisa los nombres: son obligatorios y tu nombre no puede ser «Pareja».',
@@ -72,6 +73,9 @@ export function dbErrorMessage(error: ErrorLike | null | undefined): string {
   if (error?.message?.trim() === 'payer_not_active') return PAYER_NOT_ACTIVE_MESSAGE;
   // 1500: un UPDATE de couples que intente cambiar moneda o zona.
   if (error?.message?.includes('currency_immutable')) return RPC_MESSAGES.currency_immutable ?? GENERIC_ERROR;
+  // 1900: el vencimiento de un gasto fijo ya se resolvio (otra persona lo confirmo u omitio).
+  if (error?.code === '23505' && error.message?.includes('recurring_occurrences')) return RECURRING_RESOLVED_MESSAGE;
+  if (error?.message?.includes('recurring_not_found')) return 'No encontramos ese gasto fijo.';
   // 1700: la misma factura (RNC + e-NCF) ya esta registrada en la pareja.
   if (error?.code === '23505' && error.message?.includes('uq_expenses_invoice')) return INVOICE_DUPLICATE_MESSAGE;
   switch (error?.code) {

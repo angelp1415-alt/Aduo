@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Plus } from 'lucide-react';
+import { Plus, Repeat } from 'lucide-react';
 import { PageHeader, PageMain } from '@/components/layout/PageHeader';
 import { currentMonth, monthLabel, monthRange } from '@/lib/budget';
 import { todayIn } from '@/lib/dates';
@@ -85,6 +85,9 @@ export default async function ExpensesPage({
         actions={
           <>
             <MonthNav month={month} label={monthLabel(month)} />
+            <Link href="/gastos/fijos" className="icon-btn" aria-label="Gastos fijos">
+              <Repeat size={22} aria-hidden="true" />
+            </Link>
             <Link href="/gastos/nuevo" className="icon-btn text-accent" aria-label="Agregar gasto">
               <Plus size={24} aria-hidden="true" />
             </Link>
