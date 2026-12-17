@@ -510,6 +510,11 @@ export type Database = {
         Args: { p_ttl_hours?: number };
         Returns: { code: string; expires_at: string }[];
       };
+      /** 2200: borra todos los datos del espacio de quien lo pide y lo deja como nuevo. Solo si esta SOLO (not_alone si no). */
+      reset_my_space: {
+        Args: Record<string, never>;
+        Returns: undefined;
+      };
       /** 2100: alta/actualizacion de un dispositivo push (si el navegador era de otra cuenta, pasa a la actual). */
       save_push_subscription: {
         Args: { p_endpoint: string; p_p256dh: string; p_auth: string; p_user_agent?: string | null };

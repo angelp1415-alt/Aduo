@@ -101,3 +101,17 @@ Los DOWN estan comentados al final de cada archivo. Solo son validos si todas la
   sensitive; la pega el dueno). Generar un par NUEVO para produccion: `npx web-push generate-vapid-keys`. `VAPID_SUBJECT` es opcional
   (si no es `https://` o `mailto:` se usa el sitio). Sin las dos claves la funcion queda apagada: Ajustes no muestra "Avisos" y nada se envia.
 - Orden: 1) aplicar la 2100, 2) crear las variables, 3) desplegar (la clave publica se incrusta al construir: sin redespliegue no aplica).
+
+---
+
+## Migracion 2200 (v0.9.0) - Empezar de cero (`reset_my_space`)
+
+- Archivo: `supabase/migrations/20261217002200_reset_my_space.sql` (md5 `5af829eff27b04fcf5a28ae084ef815f`). Solo agrega UNA funcion
+  `public.reset_my_space()` (SECURITY DEFINER, `search_path=''`, solo `authenticated`). Sin cambios de tablas ni de politicas.
+- Que hace: si quien llama es el UNICO miembro activo de su espacio (modo Personal, o su pareja ya salio), borra gastos, gastos fijos,
+  metas y aportes, ajustes de ingreso, cierres mensuales, fondo comun, invitaciones, categorias y grupos (los recrea de la plantilla
+  en cero), retira las filas de quienes salieron, pone el ingreso en 0 y el nombre del espacio en 'Mis finanzas'. Conserva cuenta,
+  perfil, moneda y zona. Con otra persona activa lanza `not_alone` y NO borra nada.
+- Prueba: `supabase/tests/17_reset_my_space.test.sql` (ejecutada y OK en `aduo-dev`).
+- Estado: aplicada en `aduo-dev`. **No aplicada en produccion.** Orden: 1) aplicar la 2200, 2) desplegar (sin la funcion, el boton daria error).
+- Operacion DESTRUCTIVA por diseno: la app exige confirmacion escrita ("REINICIAR") y el servidor valida "solo yo" ademas de la BD.

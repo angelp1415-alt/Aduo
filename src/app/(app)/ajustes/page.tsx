@@ -14,6 +14,7 @@ import { pushConfigured } from '@/lib/push';
 import { toCents } from '@/lib/money';
 import { FinanceSettingsForm } from './FinanceSettingsForm';
 import { PushSettings, type PushPrefsView } from './PushSettings';
+import { ResetSpace } from './ResetSpace';
 import { LeaveCoupleButton } from './LeaveCoupleButton';
 
 export const metadata: Metadata = { title: 'Ajustes' };
@@ -203,6 +204,18 @@ export default async function SettingsPage() {
           <LeaveCoupleButton activeMemberCount={members.length} />
         </section>
         )}
+
+        {isPersonal ? (
+          <section className="card grid gap-3" aria-labelledby="h-reinicio">
+            <div className="flex items-center gap-3">
+              <span className="icon-box" aria-hidden="true">
+                <ShieldAlert size={24} />
+              </span>
+              <h2 id="h-reinicio">Empezar de cero</h2>
+            </div>
+            <ResetSpace partnerLeft={formerMembers.length > 0} />
+          </section>
+        ) : null}
 
         <Link href="/" className="btn btn-ghost justify-self-center">
           Volver al inicio

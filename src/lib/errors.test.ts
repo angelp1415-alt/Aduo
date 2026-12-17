@@ -73,6 +73,12 @@ describe('moneda y zona horaria (1500)', () => {
     expect(dbErrorMessage({ message: 'recurring_not_found', code: 'P0002' })).toBe('No encontramos ese gasto fijo.');
   });
 
+  it('reiniciar acompanado (P0001 not_alone)', () => {
+    expect(dbErrorMessage({ message: 'not_alone', code: 'P0001' })).toBe(
+      'Solo puedes empezar de cero cuando eres la única persona en el espacio.',
+    );
+  });
+
   it('currency_immutable (23514) por RPC o por UPDATE directo', () => {
     const msg = 'La moneda de la pareja no se puede cambiar después de crearla.';
     expect(rpcErrorMessage({ message: 'currency_immutable', code: '23514' })).toBe(msg);

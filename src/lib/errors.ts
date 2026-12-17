@@ -73,6 +73,8 @@ export function dbErrorMessage(error: ErrorLike | null | undefined): string {
   if (error?.message?.trim() === 'payer_not_active') return PAYER_NOT_ACTIVE_MESSAGE;
   // 1500: un UPDATE de couples que intente cambiar moneda o zona.
   if (error?.message?.includes('currency_immutable')) return RPC_MESSAGES.currency_immutable ?? GENERIC_ERROR;
+  // 2200: reiniciar el espacio solo es posible estando solo.
+  if (error?.message?.includes('not_alone')) return 'Solo puedes empezar de cero cuando eres la única persona en el espacio.';
   // 1900: el vencimiento de un gasto fijo ya se resolvio (otra persona lo confirmo u omitio).
   if (error?.code === '23505' && error.message?.includes('recurring_occurrences')) return RECURRING_RESOLVED_MESSAGE;
   if (error?.message?.includes('recurring_not_found')) return 'No encontramos ese gasto fijo.';
