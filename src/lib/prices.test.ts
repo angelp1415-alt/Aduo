@@ -7,6 +7,7 @@ import {
   isStale,
   rankStores,
   savings,
+  storeNote,
   sparkline,
   trendOf,
   trendText,
@@ -76,6 +77,14 @@ describe('rankStores', () => {
   });
   it('sin datos devuelve una lista vacia', () => {
     expect(rankStores([])).toEqual([]);
+  });
+});
+
+describe('storeNote', () => {
+  it('avisa de los supermercados con membresia', () => {
+    expect(storeNote('PriceSmart')).toBe('Requiere membresía');
+    expect(storeNote(' pricesmart ')).toBe('Requiere membresía');
+    expect(storeNote('Supermercados Nacional')).toBeNull();
   });
 });
 

@@ -10,6 +10,7 @@ import {
   MAX_QUERY_LENGTH,
   QUICK_SEARCHES,
   savings,
+  storeNote,
 } from '@/lib/prices';
 import { requireMembership } from '@/lib/session';
 import { PriceSourceNote } from './PriceSourceNote';
@@ -121,6 +122,7 @@ export default async function PricesPage({ searchParams }: { searchParams: Promi
                           <>
                             <span className="block text-[15px]">
                               <span className="num text-accent">{formatDop(r.min_cents)}</span> en {r.cheapest_store}
+                              {storeNote(r.cheapest_store) ? <span className="text-[13px] font-semibold text-muted"> · {storeNote(r.cheapest_store)}</span> : null}
                             </span>
                             <span className="block text-[13px] font-semibold text-muted">
                               {r.store_count} {r.store_count === 1 ? 'supermercado' : 'supermercados'}

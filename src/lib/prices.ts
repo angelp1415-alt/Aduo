@@ -12,6 +12,14 @@ export const MAX_QUERY_LENGTH = 60;
 /** Cambio (en %) por debajo del cual el precio se considera estable. */
 export const STABLE_PCT = 1;
 
+/** Supermercados que exigen membresia para comprar: su precio no es comparable sin pagarla. */
+const MEMBERSHIP_STORES: ReadonlySet<string> = new Set(['pricesmart']);
+
+/** Nota corta sobre un supermercado (null si no aplica). */
+export function storeNote(name: string): string | null {
+  return MEMBERSHIP_STORES.has(name.trim().toLowerCase()) ? 'Requiere membresía' : null;
+}
+
 /** Busquedas rapidas de la pantalla (lo que mas se compra). */
 export const QUICK_SEARCHES = ['arroz', 'pollo', 'leche', 'aceite', 'huevos', 'habichuelas', 'pan', 'azúcar', 'café', 'tomate'] as const;
 

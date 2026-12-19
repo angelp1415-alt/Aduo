@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import { ChevronLeft, Info, TrendingDown, TrendingUp, Minus } from 'lucide-react';
 import { PageHeader, PageMain } from '@/components/layout/PageHeader';
 import { shortDate, todayIn } from '@/lib/dates';
-import { formatDop, freshnessLabel, isStale, rankStores, savings, sparkline, trendOf, trendText } from '@/lib/prices';
+import { formatDop, freshnessLabel, isStale, rankStores, savings, sparkline, storeNote, trendOf, trendText } from '@/lib/prices';
 import { requireMembership } from '@/lib/session';
 import { PriceSourceNote } from '../PriceSourceNote';
 
@@ -66,7 +66,10 @@ export default async function PriceDetailPage({ params }: { params: Promise<{ id
               Más barato ahora
             </h2>
             <p className="mt-1 text-3xl font-extrabold leading-none">{formatDop(cheapest.priceCents)}</p>
-            <p className="mt-2 font-bold">{cheapest.storeName}</p>
+            <p className="mt-2 font-bold">
+              {cheapest.storeName}
+              {storeNote(cheapest.storeName) ? <span className="text-[13px] font-semibold text-muted"> · {storeNote(cheapest.storeName)}</span> : null}
+            </p>
             {save.cents > 0 ? (
               <p className="mt-1 text-[15px] font-semibold">
                 Ahorras {formatDop(save.cents)} ({save.pct}%) frente al más caro.
@@ -99,7 +102,10 @@ export default async function PriceDetailPage({ params }: { params: Promise<{ id
                 <li key={r.storeId} className="flex items-center gap-3 px-4 py-3">
                   <span className="min-w-0 flex-1">
                     <strong className="block truncate">{r.storeName}</strong>
-                    <span className="text-[13px] font-semibold text-muted">{freshnessLabel(r.observedOn, today)}</span>
+                    <span className="text-[13px] font-semibold text-muted">
+                      {freshnessLabel(r.observedOn, today)}
+                      {storeNote(r.storeName) ? ` · ${storeNote(r.storeName)}` : ''}
+                    </span>
                   </span>
                   <span className="text-right">
                     <span className={`num block ${r.isCheapest ? 'text-accent' : ''}`}>{formatDop(r.priceCents)}</span>
