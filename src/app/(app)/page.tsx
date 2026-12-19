@@ -7,6 +7,7 @@ import {
   Plus,
   Receipt,
   Settings,
+  Tag,
   UserMinus,
   UserPlus,
   Wallet,
@@ -371,6 +372,17 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             <span className="text-[13px] font-semibold text-muted">
               Ver, editar o borrar · total {money.format(totals.spentCents)}
             </span>
+          </span>
+          <ChevronRight size={20} className="flex-none text-muted" aria-hidden="true" />
+        </Link>
+
+        <Link href="/precios" className="card flex items-center gap-3 text-ink no-underline">
+          <span className="icon-box" aria-hidden="true">
+            <Tag size={24} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <strong className="block">Compara precios</strong>
+            <span className="text-[13px] font-semibold text-muted">Mira dónde sale más barato tu súper</span>
           </span>
           <ChevronRight size={20} className="flex-none text-muted" aria-hidden="true" />
         </Link>

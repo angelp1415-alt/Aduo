@@ -115,3 +115,18 @@ Los DOWN estan comentados al final de cada archivo. Solo son validos si todas la
 - Prueba: `supabase/tests/17_reset_my_space.test.sql` (ejecutada y OK en `aduo-dev`).
 - Estado: aplicada en `aduo-dev`. **No aplicada en produccion.** Orden: 1) aplicar la 2200, 2) desplegar (sin la funcion, el boton daria error).
 - Operacion DESTRUCTIVA por diseno: la app exige confirmacion escrita ("REINICIAR") y el servidor valida "solo yo" ademas de la BD.
+
+---
+
+## Migracion 2300 (v0.10.0) - Comparador de precios (`price_*`)
+
+- Archivo: `supabase/migrations/20261217002300_price_reference.sql` (md5 `316eaa6eb0c4691f486d3d30334445e3`). Crea 4 tablas de
+  SOLO LECTURA (`price_stores`, `price_products`, `price_observations`, `price_averages`) y la funcion `public.price_search(text)`.
+  No toca tablas ni politicas existentes. Nace vacia.
+- Seguridad: RLS con una sola politica de lectura para `authenticated`; sin politicas ni permisos de escritura; `anon` no ve
+  nada. La funcion es SECURITY INVOKER (respeta RLS), `search_path` vacio, sin EXECUTE para `anon`.
+- Datos: SIDIP 3.0 (Pro Consumidor). Se cargan con `scripts/precios/` (ver su README): 13 supermercados, 127 productos,
+  ~1,400 precios por supermercado y ~1,000 puntos de promedio. Carga idempotente.
+- Prueba: `supabase/tests/18_price_reference.test.sql` (ejecutada y OK en `aduo-dev`).
+- Estado: aplicada y con datos en `aduo-dev`. **No aplicada en produccion.** Orden: 1) migracion 2300, 2) cargar los datos
+  (la pantalla muestra "sin resultados" mientras este vacia, no falla), 3) desplegar.

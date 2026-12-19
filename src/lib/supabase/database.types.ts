@@ -435,7 +435,30 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
-    };
+      price_stores: {
+        Row: { id: number; name: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      price_products: {
+        Row: { id: number; name: string; category: string; search_text: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      price_observations: {
+        Row: { product_id: number; store_id: number; observed_on: string; price_cents: number };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      price_averages: {
+        Row: { product_id: number; observed_on: string; price_cents: number };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };    };
     Views: {
       v_monthly_group_totals: {
         Row: {
@@ -537,6 +560,20 @@ export type Database = {
       skip_recurring: {
         Args: { p_recurring_id: string; p_due_month: string };
         Returns: undefined;
+      };
+      /** 2300: busca productos de referencia por nombre (sin tildes); vacio si la consulta es muy corta. */
+      price_search: {
+        Args: { p_query: string };
+        Returns: {
+          product_id: number;
+          name: string;
+          category: string;
+          store_count: number;
+          min_cents: number | null;
+          max_cents: number | null;
+          cheapest_store: string | null;
+          observed_on: string | null;
+        }[];
       };
       /** 1800: datos publicos del comercio (DGII) por RNC; vacio si no se conoce o no hay pareja activa. */
       merchant_lookup: {
